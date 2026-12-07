@@ -7,3 +7,4 @@ ASL_Alphabet_Dataset/
 results/
 .git/
 .gitignore
+*.h5

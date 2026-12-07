@@ -2,7 +2,10 @@ name: CI/CD Pipeline
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, gp2 ]
+    paths:
+      - 'phase1_asl/**'
+      - '.github/workflows/ci.yml'
 
 jobs:
   build-and-push:
@@ -12,21 +15,13 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
 
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: "3.10"
-
-    - name: Install dependencies
-      run: |
-        pip install --upgrade pip
-        pip install -r requirements.txt
+    - name: Build Docker image
+      run: docker build -t sujood/sign-language-recognition-system:latest ./phase1_asl
 
     - name: Login to Docker Hub
+      if: github.ref == 'refs/heads/main'
       run: echo "${{ secrets.DOCKER_TOKEN }}" | docker login -u "${{ secrets.DOCKER_USERNAME }}" --password-stdin
 
-    - name: Build Docker image
-      run: docker build -t sujood/sign-language-recognition-system:latest .
-
     - name: Push Docker image
+      if: github.ref == 'refs/heads/main'
       run: docker push sujood/sign-language-recognition-system:latest
