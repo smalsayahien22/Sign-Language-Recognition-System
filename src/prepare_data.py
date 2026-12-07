@@ -29,10 +29,10 @@ import config  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 FEATURES = config.features_dir()   # format 2: hands in detection order (assigned to L/R below)
 
-# ---- tunable settings (WRIST_MAX_SW is a first guess: calibrate on the real distribution) ----
+# ---- tunable settings (WRIST_MAX_SW calibrated on all of features_v2, see docs/evidence/wrist_threshold/) ----
 N_FEATURES = 14 + 126 + 2
 SEQ_LEN = 64
-WRIST_MAX_SW = 0.5      # max hand-wrist <-> pose-wrist distance, in shoulder widths
+WRIST_MAX_SW = 0.7      # max hand-wrist <-> pose-wrist distance, in shoulder widths (calibrated: scripts/wrist_threshold_analysis.py)
 MAX_GAP = 5             # longest gap (frames) that is interpolated
 SHOULDER_VIS_MIN = 0.5  # pose visibility needed to trust a shoulder
 WRIST_VIS_MIN = 0.5     # below this the pose wrist is not used for the wrist filter

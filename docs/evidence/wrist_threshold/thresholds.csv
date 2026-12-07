@@ -1,0 +1,4 @@
+threshold,hand_frames_removed,pct_of_trusted_hand_frames,videos_affected,pct_of_videos
+0.5,1993,0.1456,607,3.24
+0.7,1220,0.0891,375,2.0
+1.0,786,0.0574,246,1.31

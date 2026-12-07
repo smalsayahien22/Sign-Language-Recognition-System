@@ -1,0 +1,7 @@
+percentile,distance_shoulder_widths
+50,0.0545
+90,0.1303
+95,0.1658
+99,0.2626
+99.9,0.6543
+max,5.0678
