@@ -22,8 +22,12 @@ from pathlib import Path
 
 import numpy as np
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import config  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
-FEATURES = ROOT / "features_v2"   # format 2: hands in detection order (assigned to L/R below)
+FEATURES = config.features_dir()   # format 2: hands in detection order (assigned to L/R below)
 
 # ---- tunable settings (WRIST_MAX_SW is a first guess: calibrate on the real distribution) ----
 N_FEATURES = 14 + 126 + 2

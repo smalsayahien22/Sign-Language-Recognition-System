@@ -18,3 +18,7 @@ mlflow.db
 
 # صور فيها وجوه من الداتا (الريبو عام)
 outputs/report_figures/
+
+# machine-specific paths / cache
+config.local.json
+splits/hashes.json

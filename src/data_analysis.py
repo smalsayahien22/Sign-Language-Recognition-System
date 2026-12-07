@@ -23,6 +23,7 @@ from sklearn.manifold import TSNE
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import prepare_data as pp                       # noqa: E402
+import config  # noqa: E402
 from build_splits import list_items, feat_path  # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -63,7 +64,7 @@ def resample(arr, n=N_RES):
 
 
 def load_names():
-    ws = openpyxl.load_workbook(ROOT / "KArSLn" / "KARSL-150_Labels.xlsx").active
+    ws = openpyxl.load_workbook(config.karsl_dir() / "KARSL-150_Labels.xlsx").active
     return {f"{int(r[0]):04d}": (r[1], r[2]) for r in ws.iter_rows(values_only=True) if isinstance(r[0], (int, float))}
 
 

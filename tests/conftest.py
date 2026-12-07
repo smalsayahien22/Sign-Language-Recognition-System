@@ -1,9 +1,14 @@
+import os
 import sys
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+# tests must not depend on this machine's config.local.json / real dataset: point the paths at nothing
+os.environ["KSL_CONFIG"] = str(ROOT / "tests" / "_no_such_config.json")
+os.environ["KSL_KARSL_DIR"] = str(ROOT / "tests" / "_no_such_karsl_dir")
+os.environ["KSL_FEATURES_DIR"] = str(ROOT / "tests" / "_no_such_features_dir")
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 

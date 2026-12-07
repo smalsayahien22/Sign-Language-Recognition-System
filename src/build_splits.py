@@ -15,8 +15,11 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import config  # noqa: E402  (data paths: --karsl-dir/--features-dir > config.local.json > defaults)
+
 ROOT = Path(__file__).resolve().parent.parent
-DATA = ROOT / "KArSLn"
+DATA = config.karsl_dir()
 OUT = ROOT / "splits"
 OUT.mkdir(exist_ok=True)
 PERSONS = ("01", "02", "03")
@@ -60,7 +63,7 @@ def list_items():
 
 def feat_path(rel):
     r = Path(rel)
-    return ROOT / "features_v2" / r.parent / ((r.stem if r.suffix.lower() == ".mp4" else r.name) + ".npz")
+    return config.features_dir() / r.parent / ((r.stem if r.suffix.lower() == ".mp4" else r.name) + ".npz")
 
 
 def near_duplicates(unique, tol=1e-4):
@@ -89,6 +92,12 @@ def near_duplicates(unique, tol=1e-4):
 
 
 def main():
+    import argparse
+    global DATA
+    ap = argparse.ArgumentParser(description="hash, dedup, exclude and build splits/ (run after extraction)")
+    config.add_path_args(ap)
+    config.apply_args(ap.parse_args())
+    DATA = config.karsl_dir()
     items = list_items()
     print("items:", len(items), flush=True)
 

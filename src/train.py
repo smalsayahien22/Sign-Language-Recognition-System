@@ -32,6 +32,7 @@ from sklearn.metrics import confusion_matrix
 from torch.utils.data import DataLoader
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import config  # noqa: E402
 from evaluate import evaluate_loader, per_person_accuracy  # noqa: E402  (metrics shared with evaluate.py)
 from models import build_model, count_params  # noqa: E402
 from prepare_data import FEATURES, KeypointDataset  # noqa: E402
@@ -109,7 +110,7 @@ def git_commit():
 
 def smoke_split(args):
     feats = Path(args.features) if args.features else FEATURES
-    xlsx = ROOT / "KArSLn" / "KARSL-150_Labels.xlsx"
+    xlsx = config.karsl_dir() / "KARSL-150_Labels.xlsx"
     fs = sorted(feats.rglob("*.npz"))
     if xlsx.exists():
         import openpyxl

@@ -1,6 +1,6 @@
 """Step 7: batch keypoint extraction with resume, atomic writes, error log, progress.
 
-Usage: python run_extraction.py [--limit N] [--workers 3]
+Usage: python run_extraction.py [--limit N] [--workers 3] [--karsl-dir D] [--features-dir D]
 Output: features_v2/<person>/<split>/<sign>/<name>.npz  (mirrors KArSLn/; format 2 = all detected hands)
 Items: every .mp4, plus every folder of .jpg frames (the 160 samples in 02/test).
 """
@@ -15,10 +15,11 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import config  # noqa: E402  (data paths: --karsl-dir/--features-dir > config.local.json > defaults)
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA = ROOT / "KArSLn"
-OUT = ROOT / "features_v2"   # format 2: all detected hands, detection order
+DATA = config.karsl_dir()
+OUT = config.features_dir()   # format 2: all detected hands, detection order
 LOG = OUT / "failed.log"
 CFG = dict(det=0.3, pres=0.3, trk=0.3)  # agreed setting #2
 REQUIRED = ("pose", "hands", "hand_label", "hand_score", "hand_found", "pose_found", "frame_wh", "fps", "settings")
@@ -76,9 +77,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--workers", type=int, default=3)
+    config.add_path_args(ap)
     a = ap.parse_args()
     assert a.workers <= 3
-    OUT.mkdir(exist_ok=True)
+    global DATA, OUT, LOG
+    config.apply_args(a)                         # exported via env, so spawned workers use the same paths
+    DATA, OUT = config.karsl_dir(), config.features_dir()
+    LOG = OUT / "failed.log"
+    OUT.mkdir(parents=True, exist_ok=True)
     items = list_items()
     for t in OUT.rglob("*.tmp*"):               # leftovers from an interrupted run
         t.unlink()
