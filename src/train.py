@@ -88,13 +88,19 @@ def carve_val(rels, frac, seed):
     return [r for r in rels if r not in vs], val
 
 
-def git_commit():
+def git_state():
+    """(commit hash, dirty?) ; dirty = uncommitted/untracked changes (ignored files don't count)."""
     try:
         h = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-        dirty = subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip()
-        return h + ("-dirty" if dirty else "")
+        dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip())
+        return h, dirty
     except Exception:
-        return "unknown"
+        return "unknown", True
+
+
+def git_commit():
+    h, dirty = git_state()
+    return h + ("-dirty" if dirty else "")
 
 
 def smoke_split(args):
@@ -167,6 +173,12 @@ def save_confusion(y, pred, classes, out_dir):
 
 def main(argv=None):
     args = parse_args(argv)
+    _, dirty = git_state()
+    if not args.limit and dirty:
+        sys.exit("ERROR: uncommitted changes in the working tree. A real run must be reproducible from a commit: "
+                 "run `git status`, commit, then train again. (Smoke runs with --limit are exempt.)")
+    if args.limit and args.experiment == "sujood-ksl":
+        args.experiment = "sujood-smoke"   # smoke runs never pollute the real experiment
     seed_all(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     amp = args.amp and device.type == "cuda"
@@ -186,6 +198,7 @@ def main(argv=None):
     mlflow.set_experiment(args.experiment)
     with mlflow.start_run(run_name=name) as run:
         mlflow.set_tag("smoke_test", str(bool(args.limit)))
+        mlflow.set_tag("git_dirty", str(dirty).lower())
         _train(args, device, amp, name, out, log, run)
     logf.close()
 
