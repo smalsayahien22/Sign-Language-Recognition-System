@@ -1,0 +1,17 @@
+# raw dataset and extracted keypoints (large, regenerable)
+KArSLn/
+features*/
+
+# virtual environments
+.venv*/
+
+# python cache
+__pycache__/
+*.pyc
+
+# training outputs (checkpoints can be large)
+outputs/runs/
+
+# MLflow tracking (sqlite metadata + artifacts)
+mlruns/
+mlflow.db
