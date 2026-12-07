@@ -7,6 +7,9 @@ Example:
 Each run writes outputs/runs/<name>/ : config.json, train.log, log.csv, best.pt, test_metrics.json,
 confusion_matrix.npy / .png, per_person_test.json.
 Needs splits/splits.json (build_splits.py) and features_v2/ (run_extraction.py).
+Every run is logged to MLflow (metadata: mlflow.db, artifacts: mlruns/, experiment "sujood-ksl"): params (config + git commit),
+per-epoch metrics, final test metrics, artifacts, model. The run id is printed and saved in mlflow_run_id.txt.
+--limit N : quick pipeline check on N ready files of features_v2 with a random 70/15/15 split (ignores splits.json).
 """
 import argparse
 import csv
@@ -14,11 +17,14 @@ import json
 import math
 import random
 import re
+import subprocess
 import sys
 import time
 from collections import defaultdict
 from pathlib import Path
 
+import mlflow
+import mlflow.pytorch
 import numpy as np
 import torch
 import torch.nn as nn
@@ -27,7 +33,7 @@ from torch.utils.data import DataLoader
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from models import build_model, count_params  # noqa: E402
-from prepare_data import KeypointDataset      # noqa: E402
+from prepare_data import FEATURES, KeypointDataset  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DATE = re.compile(r"\((\d+_\d+_\d+)_\d+_\d+_\d+\)")
@@ -56,6 +62,8 @@ def parse_args(argv=None):
     a.add_argument("--workers", type=int, default=0, help="0 = main process (datasets cache preprocessed samples in RAM)")
     a.add_argument("--name", default=None)
     a.add_argument("--splits", default=str(ROOT / "splits" / "splits.json"))
+    a.add_argument("--limit", type=int, default=None, help="smoke test: use N ready files, random 70/15/15 split")
+    a.add_argument("--experiment", default="sujood-ksl", help="MLflow experiment name")
     return a.parse_args(argv)
 
 
@@ -80,7 +88,32 @@ def carve_val(rels, frac, seed):
     return [r for r in rels if r not in vs], val
 
 
+def git_commit():
+    try:
+        h = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        dirty = subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip()
+        return h + ("-dirty" if dirty else "")
+    except Exception:
+        return "unknown"
+
+
+def smoke_split(args):
+    import openpyxl
+    ws = openpyxl.load_workbook(ROOT / "KArSLn" / "KARSL-150_Labels.xlsx").active
+    classes = sorted(f"{int(r[0]):04d}" for r in ws.iter_rows(values_only=True) if isinstance(r[0], (int, float)))
+    fs = sorted(FEATURES.rglob("*.npz"))
+    random.Random(args.seed).shuffle(fs)
+    rels = [p.relative_to(FEATURES).with_suffix(".mp4").as_posix() for p in fs[: args.limit]]
+    n = len(rels)
+    return {"train": rels[: int(.7 * n)], "val": rels[int(.7 * n): int(.85 * n)], "test": rels[int(.85 * n):]}, classes
+
+
 def make_data(args):
+    if args.limit:
+        parts, classes = smoke_split(args)
+        p_flip = 0.5 if args.flip else 0.0
+        return {k: KeypointDataset(v, classes, train=(k == "train"), seed=args.seed, p_flip=p_flip)
+                for k, v in parts.items()}, classes
     sp = json.loads(Path(args.splits).read_text(encoding="utf-8"))
     classes = sp["meta"]["classes"]
     f = sp["folds"][args.fold] if args.fold in sp["folds"] else sp[args.fold]
@@ -146,10 +179,22 @@ def main(argv=None):
         msg = " ".join(str(x) for x in a)
         print(msg, flush=True); logf.write(msg + "\n"); logf.flush()
 
+    # MLflow 3.x: metadata in a local sqlite db (the file store is deprecated), artifacts under mlruns/
+    mlflow.set_tracking_uri("sqlite:///" + (ROOT / "mlflow.db").as_posix())
+    if mlflow.get_experiment_by_name(args.experiment) is None:
+        mlflow.create_experiment(args.experiment, artifact_location=(ROOT / "mlruns").as_uri())
+    mlflow.set_experiment(args.experiment)
+    with mlflow.start_run(run_name=name) as run:
+        mlflow.set_tag("smoke_test", str(bool(args.limit)))
+        _train(args, device, amp, name, out, log, run)
+    logf.close()
+
+
+def _train(args, device, amp, name, out, log, run):
     ds, classes = make_data(args)
     C = len(classes)
     miss = {k: sorted(set(classes) - {r.split("/")[2] for r in v.rels}) for k, v in ds.items()}
-    log(f"run {name} | device {device} | amp {amp} | classes {C}")
+    log(f"run {name} | device {device} | amp {amp} | classes {C} | mlflow run {run.info.run_id}")
     log("sizes:", {k: len(v) for k, v in ds.items()}, "| classes missing:", {k: len(m) for k, m in miss.items()})
     for k, m in miss.items():
         if m and k != "test":
@@ -157,10 +202,17 @@ def main(argv=None):
     kw = dict(d_model=args.d_model, n_layers=args.layers, dropout=args.dropout) if args.model == "cnn_transformer" \
         else dict(dropout=args.dropout)
     model = build_model(args.model, C, **kw).to(device)
-    log(f"parameters: {count_params(model):,}")
+    n_params = count_params(model)
+    log(f"parameters: {n_params:,}")
+    commit = git_commit()
     cfg = dict(vars(args), model_kwargs=kw, n_classes=C, classes_missing=miss, device=str(device), amp=amp,
-               sizes={k: len(v) for k, v in ds.items()})
+               sizes={k: len(v) for k, v in ds.items()}, n_parameters=n_params, git_commit=commit)
     (out / "config.json").write_text(json.dumps(cfg, indent=1), encoding="utf-8")
+    params = {**{k: v for k, v in vars(args).items()}, **{f"model.{k}": v for k, v in kw.items()},
+              "n_classes": C, "device": str(device), "amp": amp, "n_parameters": n_params, "git_commit": commit,
+              **{f"size_{k}": len(v) for k, v in ds.items()},
+              **{f"classes_missing_{k}": len(m) for k, m in miss.items()}}
+    mlflow.log_params({k: str(v)[:250] for k, v in params.items()})
 
     pin = device.type == "cuda"
     dl = {k: DataLoader(v, batch_size=args.batch_size, shuffle=(k == "train"), num_workers=args.workers,
@@ -197,6 +249,8 @@ def main(argv=None):
             row = [ep, opt.param_groups[0]["lr"], tl / tn, tc / tn, v["loss"], v["top1"], v["top5"], v["macro_f1"],
                    time.time() - t0]
             w.writerow(row); fcsv.flush()
+            mlflow.log_metrics({"lr": row[1], "train_loss": row[2], "train_acc": row[3], "val_loss": row[4],
+                                "val_acc": row[5], "val_top5": row[6], "val_f1": row[7], "epoch_sec": row[8]}, step=ep)
             log(f"ep {ep:3d} lr {row[1]:.2e} | train loss {row[2]:.3f} acc {row[3]:.3f} | val loss {row[4]:.3f} "
                 f"acc {row[5]:.3f} top5 {row[6]:.3f} f1 {row[7]:.3f} | {row[8]:.0f}s")
             score = sign * {"val_acc": v["top1"], "val_f1": v["macro_f1"], "val_loss": v["loss"]}[args.monitor]
@@ -216,7 +270,7 @@ def main(argv=None):
     model.load_state_dict(ck["model"])
     t = evaluate(model, dl["test"], device, C, amp, nn.CrossEntropyLoss())
     persons = np.array([r.split("/")[0] for r in ds["test"].rels])
-    per = {p: dict(videos=int((persons == p).sum()), top1=float((t["pred"][persons == p] == t["y"][persons == p]).mean()))
+    per = {str(p): dict(videos=int((persons == p).sum()), top1=float((t["pred"][persons == p] == t["y"][persons == p]).mean()))
            for p in sorted(set(persons))}
     res = dict(best_epoch=ck["epoch"], test_top1=t["top1"], test_top5=t["top5"], test_macro_f1=t["macro_f1"],
                test_loss=t["loss"], test_videos=len(t["y"]), val_at_best=ck["val"])
@@ -225,7 +279,21 @@ def main(argv=None):
     save_confusion(t["y"], t["pred"], classes, out)
     log(f"TEST (best epoch {ck['epoch']}): top1 {t['top1']:.4f} top5 {t['top5']:.4f} macro-F1 {t['macro_f1']:.4f}")
     log("per-person test accuracy:", per)
-    logf.close()
+
+    # ---- MLflow: final metrics, artifacts, model, run id ----
+    mlflow.log_metrics({"test_top1": t["top1"], "test_top5": t["top5"], "test_macro_f1": t["macro_f1"],
+                        "test_loss": t["loss"], "best_epoch": ck["epoch"],
+                        **{f"test_acc_person_{p}": d["top1"] for p, d in per.items()}})
+    for f in ("config.json", "log.csv", "confusion_matrix.png", "per_person_test.json", "test_metrics.json", "train.log"):
+        mlflow.log_artifact(str(out / f))
+    # pickle format (MLflow 3.x default 'pt2' needs a traced example input; our model takes (x, frame_mask));
+    # models.py is shipped with the model so it can be unpickled elsewhere
+    mlflow.pytorch.log_model(model.cpu(), artifact_path="model", serialization_format="pickle",
+                             code_paths=[str(ROOT / "src" / "models.py")])
+    rid = run.info.run_id
+    (out / "mlflow_run_id.txt").write_text(rid + "\n", encoding="utf-8")
+    log(f"MLflow run ID: {rid}")
+    print(rid)
 
 
 if __name__ == "__main__":

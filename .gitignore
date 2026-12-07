@@ -11,3 +11,7 @@ __pycache__/
 
 # training outputs (checkpoints can be large)
 outputs/runs/
+
+# MLflow tracking (sqlite metadata + artifacts)
+mlruns/
+mlflow.db

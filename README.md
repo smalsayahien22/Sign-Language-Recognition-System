@@ -42,6 +42,13 @@ src/               الكود
 
 تشغيل بـ `.venv_gpu`: `.venv_gpu\Scripts\python.exe src\train.py ...`
 
+## MLflow (متطلب GP2)
+كل تشغيل لـ `train.py` يُسجَّل في MLflow: experiment باسم `sujood-ksl`، والـ metadata في `mlflow.db` والـ artifacts في `mlruns/` (كلاهما خارج git).
+يُسجَّل: كل الإعدادات + git commit، وmetrics لكل epoch، ونتائج الـ test (top-1/top-5/macro-F1 ودقة كل شخص)،
+وconfig.json وlog.csv وconfusion matrix وper_person_test.json، والموديل. الـ run ID يُطبع ويُحفظ في `outputs/runs/<name>/mlflow_run_id.txt`.
+- الواجهة: `.venv_gpu\Scripts\python.exe -m mlflow ui --backend-store-uri sqlite:///mlflow.db --default-artifact-root ./mlruns` ثم http://127.0.0.1:5000
+- فحص سريع للخط كله بدون splits: `python src/train.py --fold holdout_03 --limit 200 --epochs 1`
+
 ## ملاحظات عن الداتا
 - المجلدات 01/02/03 = ثلاثة أشخاص (signers) والأرقام 0160..0310 = الإشارة.
 - في `02/test` يوجد 160 عينة على شكل فولدرات صور jpg بدل mp4 (تُعالج بنفس الصيغة).
