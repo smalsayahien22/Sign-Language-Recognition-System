@@ -68,6 +68,8 @@ def parse_args(argv=None):
                    help="final run: train on train+val for exactly N epochs (no early stopping, no val), evaluate the "
                         "last epoch on test; overrides --epochs; MLflow tag stage=final (normal runs: stage=selection)")
     a.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto", help="auto = GPU if available")
+    a.add_argument("--tag-smoke", action="store_true",
+                   help="log this run in the sujood-smoke experiment even without --limit (timing/benchmark runs)")
     a.add_argument("--limit", type=int, default=None, help="smoke test: use N ready files, random 70/15/15 split")
     a.add_argument("--experiment", default="sujood-ksl", help="MLflow experiment name")
     a.add_argument("--features", default=None, help="folder with .npz keypoints (default: features_v2/)")
@@ -176,10 +178,10 @@ def save_confusion(y, pred, classes, out_dir):
 def main(argv=None):
     args = parse_args(argv)
     _, dirty = git_state()
-    if not args.limit and dirty:
+    if not (args.limit or args.tag_smoke) and dirty:
         sys.exit("ERROR: uncommitted changes in the working tree. A real run must be reproducible from a commit: "
-                 "run `git status`, commit, then train again. (Smoke runs with --limit are exempt.)")
-    if args.limit and args.experiment == "sujood-ksl":
+                 "run `git status`, commit, then train again. (Smoke runs with --limit / --tag-smoke are exempt.)")
+    if (args.limit or args.tag_smoke) and args.experiment == "sujood-ksl":
         args.experiment = "sujood-smoke"   # smoke runs never pollute the real experiment
     if args.final_fit:
         args.epochs = args.final_fit
@@ -203,7 +205,7 @@ def main(argv=None):
         mlflow.create_experiment(args.experiment, artifact_location=(mdir / "mlruns").as_uri())
     mlflow.set_experiment(args.experiment)
     with mlflow.start_run(run_name=name) as run:
-        mlflow.set_tag("smoke_test", str(bool(args.limit)))
+        mlflow.set_tag("smoke_test", str(bool(args.limit or args.tag_smoke)))
         mlflow.set_tag("stage", "final" if args.final_fit else "selection")
         mlflow.set_tag("git_dirty", str(dirty).lower())
         _train(args, device, amp, name, out, log, run)

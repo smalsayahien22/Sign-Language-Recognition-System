@@ -52,3 +52,15 @@ def test_final_fit_merges_val_and_tags_stage(synth, tmp_path):
     runs = mlflow.search_runs(experiment_names=["sujood-smoke"], output_format="list")
     stage = {r.info.run_name: r.data.tags["stage"] for r in runs}
     assert stage == {"sel": "selection", "fin": "final"}
+
+
+def test_tag_smoke_without_limit_goes_to_smoke_experiment(synth, tmp_path):
+    # why: benchmark runs on the real splits (no --limit) must never land in the real experiment
+    import mlflow
+    train.main(["--fold", "holdout_03", "--splits", str(synth["splits"]), "--tag-smoke", "--epochs", "1",
+                "--batch-size", "8", "--no-amp", "--d-model", "32", "--layers", "1", "--features", str(synth["features"]),
+                "--runs-dir", str(tmp_path / "runs"), "--mlflow-dir", str(tmp_path / "ml"), "--name", "bench"])
+    mlflow.set_tracking_uri("sqlite:///" + (tmp_path / "ml" / "mlflow.db").as_posix())
+    assert mlflow.get_experiment_by_name("sujood-ksl") is None
+    runs = mlflow.search_runs(experiment_names=["sujood-smoke"], output_format="list")
+    assert [r.data.tags["smoke_test"] for r in runs] == ["True"]
