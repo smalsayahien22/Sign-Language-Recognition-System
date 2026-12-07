@@ -22,3 +22,6 @@ outputs/report_figures/
 # machine-specific paths / cache
 config.local.json
 splits/hashes.json
+
+# backups
+*.bak*
