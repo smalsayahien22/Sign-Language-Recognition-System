@@ -64,6 +64,7 @@ def parse_args(argv=None):
     a.add_argument("--workers", type=int, default=0, help="0 = main process (datasets cache preprocessed samples in RAM)")
     a.add_argument("--name", default=None)
     a.add_argument("--splits", default=str(ROOT / "splits" / "splits.json"))
+    a.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto", help="auto = GPU if available")
     a.add_argument("--limit", type=int, default=None, help="smoke test: use N ready files, random 70/15/15 split")
     a.add_argument("--experiment", default="sujood-ksl", help="MLflow experiment name")
     a.add_argument("--features", default=None, help="folder with .npz keypoints (default: features_v2/)")
@@ -167,7 +168,8 @@ def main(argv=None):
     if args.limit and args.experiment == "sujood-ksl":
         args.experiment = "sujood-smoke"   # smoke runs never pollute the real experiment
     seed_all(args.seed)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    want = args.device if args.device != "auto" else ("cuda" if torch.cuda.is_available() else "cpu")
+    device = torch.device(want)
     amp = args.amp and device.type == "cuda"
     name = args.name or f"{args.fold}_{args.model}_{'flip' if args.flip else 'noflip'}_s{args.seed}"
     out = Path(args.runs_dir) / name
