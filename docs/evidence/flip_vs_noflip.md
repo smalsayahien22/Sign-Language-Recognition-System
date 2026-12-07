@@ -41,3 +41,7 @@ Left (0287) predicted as right (0288), number of videos: holdout_01: flip 26 / n
 - Light/heavy also improves without flip; here/there is mixed (no clear effect).
 - Overall top-1 is higher without flip (76.5 vs 71.8 on average), but with one seed and 3 folds this part is less certain than the side-word effect.
 - Flip was a hypothesis from the v1 error analysis; this is the first direct test.
+
+## Implication for the application
+
+The final model is trained without flip, so it learned the signs as performed with the dominant hand of the people in the dataset (mostly the left hand, according to our visual check on 30 videos; that check is not stored in this repository). Therefore the application will offer the user a "dominant hand" option. If the user signs with the other hand, the application mirrors each frame horizontally before it enters the model. This keeps the side-dependent words (left / right) correct, which is exactly what flip augmentation during training broke (see the table above).
