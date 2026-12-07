@@ -80,3 +80,10 @@ def test_split_version_tag_comes_from_splits_meta(synth, tmp_path):
     mlflow.set_tracking_uri("sqlite:///" + (tmp_path / "ml" / "mlflow.db").as_posix())
     runs = mlflow.search_runs(experiment_names=["sujood-smoke"], output_format="list")
     assert [r.data.tags["split_version"] for r in runs] == ["v2_time_block"]
+
+
+def test_flip_is_off_by_default_and_can_be_enabled():
+    # why: flip turns left/right signs into each other (flip_vs_noflip.md), so it must be an explicit opt-in
+    assert train.parse_args(["--fold", "holdout_01"]).flip is False
+    assert train.parse_args(["--fold", "holdout_01", "--flip"]).flip is True
+    assert train.parse_args(["--fold", "holdout_01", "--no-flip"]).flip is False

@@ -31,7 +31,7 @@ src/               الكود
 1. `python src/run_extraction.py --workers 3`  -> `features_v2/` (حوالي 6 ساعات)
 2. `python src/build_splits.py`  -> `splits/` (بعد انتهاء الاستخراج)
 3. `python src/data_analysis.py [--lang ar]`  (اختياري)
-4. `python src/train.py --fold holdout_03 --model cnn_transformer [--no-flip]`
+4. `python src/train.py --fold holdout_03 --model cnn_transformer [--flip]`  (القلب الأفقي مطفأ افتراضياً)
 
 ## أي بيئة لأي سكربت
 | السكربت | البيئة |

@@ -1,7 +1,7 @@
 """Train / evaluate a sign classifier on one split fold.
 
 Example:
-  python src/train.py --fold holdout_03 --model cnn_transformer --flip
+  python src/train.py --fold holdout_03 --model cnn_transformer          (flip is OFF by default; add --flip to enable)
   python src/train.py --fold official_dedup --model gru --no-flip --epochs 40
 
 Each run writes outputs/runs/<name>/ : config.json, train.log, log.csv, best.pt, test_metrics.json,
@@ -45,7 +45,8 @@ def parse_args(argv=None):
     a = argparse.ArgumentParser()
     a.add_argument("--fold", required=True, choices=["holdout_01", "holdout_02", "holdout_03", "official_dedup"])
     a.add_argument("--model", default="cnn_transformer", choices=["cnn_transformer", "gru"])
-    a.add_argument("--flip", action=argparse.BooleanOptionalAction, default=True, help="horizontal-flip augmentation")
+    a.add_argument("--flip", action=argparse.BooleanOptionalAction, default=False,
+                   help="horizontal-flip augmentation (default OFF: it turns left/right signs into each other, see docs/evidence/flip_vs_noflip.md)")
     a.add_argument("--epochs", type=int, default=60)
     a.add_argument("--batch-size", type=int, default=64)
     a.add_argument("--lr", type=float, default=1e-3)
