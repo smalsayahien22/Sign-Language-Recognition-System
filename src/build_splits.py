@@ -1,12 +1,11 @@
 """Step 8: hash all videos, dedup, exclude mislabeled files, build splits.json (3 LOSO folds + official_dedup).
 
 Run ONLY after extraction has finished (hashing reads every video and competes for disk).
-Outputs in splits/: hashes.json (cache), duplicates.json, near_duplicates.json, excluded.txt, splits.json, report.md
+Split version v2_time_block (val = last 15% per (person, word) by recording time). Outputs in splits/: hashes.json (cache), duplicates.json, near_duplicates.json, excluded.txt, splits.json, report.md
 No training is performed here.
 """
 import datetime
 import hashlib
-import itertools
 import json
 import os
 import re
@@ -58,6 +57,7 @@ def list_items():
         g = list(map(int, PAT.match(it["name"]).groups()))
         it["name_sign"] = f"{g[2]:04d}"
         it["day"] = datetime.date(2000 + g[5], g[4], g[3]).isoformat()
+        it["ts"] = datetime.datetime(2000 + g[5], g[4], g[3], g[6], g[7], g[8]).isoformat()   # recording time
     return items
 
 
@@ -153,39 +153,27 @@ def main():
     classes = sorted({it["sign"] for it in unique})
     by_person = {p: [it for it in unique if it["person"] == p] for p in PERSONS}
 
-    # 4) folds
+    # 4) folds. val = for every (training person, word): the LAST VAL_TARGET of that person's videos of the word by
+    #    recording time (from the file name); the rest is train. So every training person keeps train videos for every
+    #    word (v1 took whole recording days, which removed a person completely from the words he recorded in one day).
     folds = {}
     for held in PERSONS:
         test = by_person[held]
         others = [p for p in PERSONS if p != held]
-        days = {p: Counter(it["day"] for it in by_person[p]) for p in others}
-        tot = {p: len(by_person[p]) for p in others}
-        cands = {}
-        for p in others:
-            ds = sorted(days[p])
-            cands[p] = [c for r in (1, 2) for c in itertools.combinations(ds, r)]
-        cls_in = lambda p, dset: Counter(it["sign"] for it in by_person[p] if (it["day"] in dset))
-        cls_out = lambda p, dset: Counter(it["sign"] for it in by_person[p] if (it["day"] not in dset))
-        best = None
-        for c1 in cands[others[0]]:
-            for c2 in cands[others[1]]:
-                v = {others[0]: set(c1), others[1]: set(c2)}
-                val_cls = set(); tr_cnt = Counter(); dev = 0
-                for p in others:
-                    vc = cls_in(p, v[p]); val_cls |= set(vc); tr_cnt.update(cls_out(p, v[p]))
-                    dev += abs(sum(vc.values()) / tot[p] - VAL_TARGET)
-                tr_missing = len(set(classes) - set(tr_cnt)); val_missing = len(set(classes) - val_cls)
-                score = tr_missing * 1000 + val_missing * 10 + dev * 100
-                if best is None or score < best[0]:
-                    best = (score, v, tr_missing, val_missing, dev)
-        _, v, *_ = best
         tr, va = [], []
         for p in others:
+            per_word = defaultdict(list)
             for it in by_person[p]:
-                (va if it["day"] in v[p] else tr).append(it)
+                per_word[it["sign"]].append(it)
+            for sign, its in per_word.items():
+                its.sort(key=lambda i: (i["ts"], i["rel"]))
+                k = min(max(1, int(VAL_TARGET * len(its) + 0.5)), len(its) - 1) if len(its) > 1 else 0   # >= 1 stays in train
+                tr += its[:len(its) - k]
+                va += its[len(its) - k:]
+        tot = {p: len(by_person[p]) for p in others}
         folds[f"holdout_{held}"] = dict(
             test=[i["rel"] for i in test], val=[i["rel"] for i in va], train=[i["rel"] for i in tr],
-            val_days={p: sorted(v[p]) for p in others}, val_fraction={p: round(sum(1 for i in va if i["person"] == p) / tot[p], 3) for p in others})
+            val_fraction={p: round(sum(1 for i in va if i["person"] == p) / tot[p], 3) for p in others})
         folds[f"holdout_{held}"]["_items"] = dict(test=test, val=va, train=tr)
 
     # 5) official split, dedup'd
@@ -194,7 +182,9 @@ def main():
     # 6) save + report
     out = {"meta": dict(label="sign folder name (0160..0310)", paths="relative to KArSLn/", classes=classes,
                         dedup="byte-identical md5; canonical keeps train over test, then lowest person",
-                        excluded="see excluded.txt", val_target=VAL_TARGET)}
+                        excluded="see excluded.txt", val_target=VAL_TARGET, split_version="v2_time_block",
+                        val_rule="per (training person, word): last val_target of the videos by recording time (file name); "
+                                 "at least 1 train video is always kept; test unchanged")}
     out["folds"] = {k: {a: b for a, b in f.items() if a != "_items"} for k, f in folds.items()}
     out["official_dedup"] = {s: [i["rel"] for i in v] for s, v in off.items()}
     (OUT / "splits.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
@@ -206,9 +196,24 @@ def main():
     for k, f in folds.items():
         for part in ("train", "val", "test"):
             lines.append(row(k, part, f["_items"][part]))
-        lines.append(f"| {k} | val days/fraction | {f['val_days']} | {f['val_fraction']} | |")
+        lines.append(f"| {k} | val fraction per person | {f['val_fraction']} | | |")
     for s in ("train", "test"):
         lines.append(row("official_dedup", s, off[s]))
+    # check: every training person must keep >= 1 train video for every word, in every fold
+    lines += ["", "### Minimum number of train videos per (person, word)", "",
+              "| fold | training person | min train videos | words with 0 | min val videos | words with 0 val |",
+              "|---|---|---|---|---|---|"]
+    bad = []
+    for k, f in folds.items():
+        for p in sorted({i["person"] for i in f["_items"]["train"]}):
+            ct = Counter(i["sign"] for i in f["_items"]["train"] if i["person"] == p)
+            cv = Counter(i["sign"] for i in f["_items"]["val"] if i["person"] == p)
+            mt = [ct.get(c, 0) for c in classes]
+            mv = [cv.get(c, 0) for c in classes]
+            lines.append(f"| {k} | {p} | {min(mt)} | {sum(1 for x in mt if x == 0)} | {min(mv)} | {sum(1 for x in mv if x == 0)} |")
+            if min(mt) == 0:
+                bad.append((k, p, [c for c, x in zip(classes, mt) if x == 0]))
+    lines += ["", f"split_version: v2_time_block (val = last {VAL_TARGET:.0%} per (person, word) by recording time)"]
     rep = "\n".join(lines)
     (OUT / "report.md").write_text(rep, encoding="utf-8")
     print(rep)
@@ -222,6 +227,8 @@ def main():
         miss = sorted(set(classes) - {i["sign"] for i in off[s]})
         if miss:
             print(f"official_dedup/{s}: missing classes {miss}")
+    if bad:
+        sys.exit(f"ERROR: some (person, word) have no train video: {bad}")
 
 
 if __name__ == "__main__":

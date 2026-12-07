@@ -1,16 +1,29 @@
 | split | part | videos | classes | missing classes |
 |---|---|---|---|---|
-| holdout_01 | train | 7503 | 151 | 0 |
-| holdout_01 | val | 2564 | 151 | 0 |
+| holdout_01 | train | 8504 | 151 | 0 |
+| holdout_01 | val | 1563 | 151 | 0 |
 | holdout_01 | test | 7502 | 151 | 0 |
-| holdout_01 | val days/fraction | {'02': ['2017-05-01', '2017-11-14'], '03': ['2017-11-22', '2017-12-18']} | {'02': 0.254, '03': 0.256} | |
-| holdout_02 | train | 8166 | 151 | 0 |
-| holdout_02 | val | 1793 | 151 | 0 |
+| holdout_01 | val fraction per person | {'02': 0.159, '03': 0.145} | | |
+| holdout_02 | train | 8412 | 151 | 0 |
+| holdout_02 | val | 1547 | 151 | 0 |
 | holdout_02 | test | 7610 | 151 | 0 |
-| holdout_02 | val days/fraction | {'01': ['2017-09-18', '2017-10-21'], '03': ['2017-05-01', '2018-02-14']} | {'01': 0.172, '03': 0.204} | |
-| holdout_03 | train | 10405 | 151 | 0 |
-| holdout_03 | val | 4707 | 151 | 0 |
+| holdout_02 | val fraction per person | {'01': 0.159, '03': 0.145} | | |
+| holdout_03 | train | 12714 | 151 | 0 |
+| holdout_03 | val | 2398 | 151 | 0 |
 | holdout_03 | test | 2457 | 151 | 0 |
-| holdout_03 | val days/fraction | {'01': ['2017-09-13', '2017-10-21'], '02': ['2017-11-13', '2017-11-14']} | {'01': 0.305, '02': 0.317} | |
+| holdout_03 | val fraction per person | {'01': 0.159, '02': 0.159} | | |
 | official_dedup | train | 15065 | 151 | 0 |
 | official_dedup | test | 2504 | 151 | 0 |
+
+### Minimum number of train videos per (person, word)
+
+| fold | training person | min train videos | words with 0 | min val videos | words with 0 val |
+|---|---|---|---|---|---|
+| holdout_01 | 02 | 41 | 0 | 7 | 0 |
+| holdout_01 | 03 | 7 | 0 | 1 | 0 |
+| holdout_02 | 01 | 7 | 0 | 1 | 0 |
+| holdout_02 | 03 | 7 | 0 | 1 | 0 |
+| holdout_03 | 01 | 7 | 0 | 1 | 0 |
+| holdout_03 | 02 | 41 | 0 | 7 | 0 |
+
+split_version: v2_time_block (val = last 15% per (person, word) by recording time)

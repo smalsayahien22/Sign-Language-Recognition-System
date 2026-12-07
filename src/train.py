@@ -82,6 +82,14 @@ def seed_all(s):
     random.seed(s); np.random.seed(s); torch.manual_seed(s); torch.cuda.manual_seed_all(s)
 
 
+def split_version(path):
+    """Version label stored in splits.json meta by build_splits.py (v1_day_based runs predate the label)."""
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))["meta"].get("split_version", "unknown")
+    except Exception:
+        return "unknown"
+
+
 def carve_val(rels, frac, seed):
     """Hold out whole (person, recording-day) groups until ~frac of the videos: avoids same-day leakage."""
     groups = defaultdict(list)
@@ -207,6 +215,7 @@ def main(argv=None):
     with mlflow.start_run(run_name=name) as run:
         mlflow.set_tag("smoke_test", str(bool(args.limit or args.tag_smoke)))
         mlflow.set_tag("stage", "final" if args.final_fit else "selection")
+        mlflow.set_tag("split_version", "smoke" if args.limit else split_version(args.splits))
         mlflow.set_tag("git_dirty", str(dirty).lower())
         _train(args, device, amp, name, out, log, run)
     logf.close()

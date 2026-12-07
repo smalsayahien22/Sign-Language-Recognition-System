@@ -52,6 +52,7 @@ def test_final_fit_merges_val_and_tags_stage(synth, tmp_path):
     runs = mlflow.search_runs(experiment_names=["sujood-smoke"], output_format="list")
     stage = {r.info.run_name: r.data.tags["stage"] for r in runs}
     assert stage == {"sel": "selection", "fin": "final"}
+    assert {r.data.tags["split_version"] for r in runs} == {"smoke"}      # --limit runs are not on a real split
 
 
 def test_tag_smoke_without_limit_goes_to_smoke_experiment(synth, tmp_path):
@@ -64,3 +65,18 @@ def test_tag_smoke_without_limit_goes_to_smoke_experiment(synth, tmp_path):
     assert mlflow.get_experiment_by_name("sujood-ksl") is None
     runs = mlflow.search_runs(experiment_names=["sujood-smoke"], output_format="list")
     assert [r.data.tags["smoke_test"] for r in runs] == ["True"]
+
+
+def test_split_version_tag_comes_from_splits_meta(synth, tmp_path):
+    # why: runs on different split versions (v1_day_based / v2_time_block) must be told apart in MLflow
+    import mlflow
+    sp = json.loads(synth["splits"].read_text())
+    sp["meta"]["split_version"] = "v2_time_block"
+    alt = tmp_path / "splits_v2.json"
+    alt.write_text(json.dumps(sp))
+    train.main(["--fold", "holdout_03", "--splits", str(alt), "--tag-smoke", "--epochs", "1", "--batch-size", "8", "--no-amp",
+                "--d-model", "32", "--layers", "1", "--features", str(synth["features"]),
+                "--runs-dir", str(tmp_path / "runs"), "--mlflow-dir", str(tmp_path / "ml"), "--name", "v2"])
+    mlflow.set_tracking_uri("sqlite:///" + (tmp_path / "ml" / "mlflow.db").as_posix())
+    runs = mlflow.search_runs(experiment_names=["sujood-smoke"], output_format="list")
+    assert [r.data.tags["split_version"] for r in runs] == ["v2_time_block"]
