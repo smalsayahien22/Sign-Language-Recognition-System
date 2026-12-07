@@ -1,0 +1,13 @@
+KArSLn/
+features*/
+mlruns/
+mlflow.db
+outputs/
+splits/
+.venv*/
+.git/
+phase1_asl/
+archive/
+docs/
+__pycache__/
+*.pyc

@@ -1,0 +1,87 @@
+name: GP2 (Arabic sign language) tests + evaluation image
+
+on:
+  push:
+    branches: [ main, gp2 ]
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'docker/**'
+      - 'requirements-gp2.txt'
+      - '.dockerignore'
+      - '.github/workflows/gp2.yml'
+  pull_request:
+    branches: [ main, gp2 ]
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'docker/**'
+      - 'requirements-gp2.txt'
+      - '.github/workflows/gp2.yml'
+
+# a newer push to the same branch cancels the older run
+concurrency:
+  group: gp2-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: sujood/ksl-gp2-eval
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+        cache: pip
+        cache-dependency-path: requirements-gp2.txt
+    - name: Install dependencies (CPU torch)
+      run: pip install -r requirements-gp2.txt
+    - name: pytest (generated data, no dataset needed)
+      run: python -m pytest tests -q
+
+  docker-eval:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Build evaluation image
+      run: docker build -f docker/Dockerfile.eval -t $IMAGE:latest .
+
+    # No real checkpoint/data in CI: make a tiny random-weight checkpoint + synthetic npz files INSIDE the image
+    # (tests/ is mounted read-only just for the generator) and check that the container produces the metrics JSON.
+    - name: Generate synthetic data + random checkpoint
+      run: |
+        mkdir -p "$RUNNER_TEMP/synth"
+        docker run --rm --entrypoint python \
+          -v "$PWD/tests:/app/tests:ro" -v "$RUNNER_TEMP/synth:/data" \
+          $IMAGE:latest /app/tests/synthetic.py --out /data
+
+    - name: Run evaluation in the container (volume mounted)
+      run: |
+        docker run --rm -v "$RUNNER_TEMP/synth:/data:ro" $IMAGE:latest \
+          --ckpt /data/ckpt.pt --features /data/features_v2 --splits /data/splits.json \
+          --split test --device cpu > "$RUNNER_TEMP/eval.json"
+        cat "$RUNNER_TEMP/eval.json"
+
+    - name: Check the JSON
+      run: |
+        python - <<PY
+        import json, os
+        r = json.load(open(os.environ["RUNNER_TEMP"] + "/eval.json"))
+        for k in ("top1", "top5", "macro_f1", "per_person", "n_videos"):
+            assert k in r, f"missing {k}"
+        assert r["n_videos"] > 0 and 0 <= r["top1"] <= 1 and 0 <= r["top5"] <= 1
+        print("evaluation JSON OK:", r["n_videos"], "videos")
+        PY
+
+    - name: Login to Docker Hub
+      if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+      run: echo "${{ secrets.DOCKER_TOKEN }}" | docker login -u "${{ secrets.DOCKER_USERNAME }}" --password-stdin
+
+    - name: Push image
+      if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+      run: docker push $IMAGE:latest

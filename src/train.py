@@ -28,10 +28,11 @@ import mlflow.pytorch
 import numpy as np
 import torch
 import torch.nn as nn
-from sklearn.metrics import confusion_matrix, f1_score
+from sklearn.metrics import confusion_matrix
 from torch.utils.data import DataLoader
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from evaluate import evaluate_loader, per_person_accuracy  # noqa: E402  (metrics shared with evaluate.py)
 from models import build_model, count_params  # noqa: E402
 from prepare_data import FEATURES, KeypointDataset  # noqa: E402
 
@@ -64,6 +65,9 @@ def parse_args(argv=None):
     a.add_argument("--splits", default=str(ROOT / "splits" / "splits.json"))
     a.add_argument("--limit", type=int, default=None, help="smoke test: use N ready files, random 70/15/15 split")
     a.add_argument("--experiment", default="sujood-ksl", help="MLflow experiment name")
+    a.add_argument("--features", default=None, help="folder with .npz keypoints (default: features_v2/)")
+    a.add_argument("--runs-dir", default=str(ROOT / "outputs" / "runs"), help="where run folders are written")
+    a.add_argument("--mlflow-dir", default=str(ROOT), help="folder holding mlflow.db and mlruns/")
     return a.parse_args(argv)
 
 
@@ -104,12 +108,17 @@ def git_commit():
 
 
 def smoke_split(args):
-    import openpyxl
-    ws = openpyxl.load_workbook(ROOT / "KArSLn" / "KARSL-150_Labels.xlsx").active
-    classes = sorted(f"{int(r[0]):04d}" for r in ws.iter_rows(values_only=True) if isinstance(r[0], (int, float)))
-    fs = sorted(FEATURES.rglob("*.npz"))
+    feats = Path(args.features) if args.features else FEATURES
+    xlsx = ROOT / "KArSLn" / "KARSL-150_Labels.xlsx"
+    fs = sorted(feats.rglob("*.npz"))
+    if xlsx.exists():
+        import openpyxl
+        ws = openpyxl.load_workbook(xlsx).active
+        classes = sorted(f"{int(r[0]):04d}" for r in ws.iter_rows(values_only=True) if isinstance(r[0], (int, float)))
+    else:   # no dataset folder (e.g. CI): classes = sign folders found in the features
+        classes = sorted({p.parent.name for p in fs})
     random.Random(args.seed).shuffle(fs)
-    rels = [p.relative_to(FEATURES).with_suffix(".mp4").as_posix() for p in fs[: args.limit]]
+    rels = [p.relative_to(feats).with_suffix(".mp4").as_posix() for p in fs[: args.limit]]
     n = len(rels)
     return {"train": rels[: int(.7 * n)], "val": rels[int(.7 * n): int(.85 * n)], "test": rels[int(.85 * n):]}, classes
 
@@ -118,8 +127,8 @@ def make_data(args):
     if args.limit:
         parts, classes = smoke_split(args)
         p_flip = 0.5 if args.flip else 0.0
-        return {k: KeypointDataset(v, classes, train=(k == "train"), seed=args.seed, p_flip=p_flip)
-                for k, v in parts.items()}, classes
+        return {k: KeypointDataset(v, classes, train=(k == "train"), seed=args.seed, p_flip=p_flip,
+                                features_dir=args.features) for k, v in parts.items()}, classes
     sp = json.loads(Path(args.splits).read_text(encoding="utf-8"))
     classes = sp["meta"]["classes"]
     f = sp["folds"][args.fold] if args.fold in sp["folds"] else sp[args.fold]
@@ -127,32 +136,9 @@ def make_data(args):
     if "val" not in parts:
         parts["train"], parts["val"] = carve_val(parts["train"], args.val_from_train, args.seed)
     p_flip = 0.5 if args.flip else 0.0
-    ds = {k: KeypointDataset(v, classes, train=(k == "train"), seed=args.seed, p_flip=p_flip) for k, v in parts.items()}
+    ds = {k: KeypointDataset(v, classes, train=(k == "train"), seed=args.seed, p_flip=p_flip, features_dir=args.features)
+          for k, v in parts.items()}
     return ds, classes
-
-
-def evaluate(model, loader, device, n_classes, amp, criterion=None):
-    model.eval()
-    logits_all, y_all, loss_sum, n = [], [], 0.0, 0
-    with torch.no_grad():
-        for x, _hm, fm, y in loader:
-            x, fm, y = x.to(device), fm.to(device), y.to(device)
-            with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=amp):
-                out = model(x, fm)
-            out = out.float()
-            if criterion is not None:
-                loss_sum += criterion(out, y).item() * len(y)
-            n += len(y)
-            logits_all.append(out.cpu()); y_all.append(y.cpu())
-    logits, y = torch.cat(logits_all), torch.cat(y_all)
-    top1 = (logits.argmax(1) == y).float().mean().item()
-    k = min(5, n_classes)
-    top5 = (logits.topk(k, 1).indices == y[:, None]).any(1).float().mean().item()
-    pred = logits.argmax(1).numpy()
-    # macro-F1 over the classes that occur in the labels or predictions of this split
-    f1 = f1_score(y.numpy(), pred, average="macro", zero_division=0)
-    ce = nn.functional.cross_entropy(logits, y).item()
-    return dict(loss=ce, top1=top1, top5=top5, macro_f1=float(f1), y=y.numpy(), pred=pred)
 
 
 def save_confusion(y, pred, classes, out_dir):
@@ -183,7 +169,7 @@ def main(argv=None):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     amp = args.amp and device.type == "cuda"
     name = args.name or f"{args.fold}_{args.model}_{'flip' if args.flip else 'noflip'}_s{args.seed}"
-    out = ROOT / "outputs" / "runs" / name
+    out = Path(args.runs_dir) / name
     out.mkdir(parents=True, exist_ok=True)
     logf = open(out / "train.log", "a", encoding="utf-8")
 
@@ -192,9 +178,10 @@ def main(argv=None):
         print(msg, flush=True); logf.write(msg + "\n"); logf.flush()
 
     # MLflow 3.x: metadata in a local sqlite db (the file store is deprecated), artifacts under mlruns/
-    mlflow.set_tracking_uri("sqlite:///" + (ROOT / "mlflow.db").as_posix())
+    mdir = Path(args.mlflow_dir)
+    mlflow.set_tracking_uri("sqlite:///" + (mdir / "mlflow.db").as_posix())
     if mlflow.get_experiment_by_name(args.experiment) is None:
-        mlflow.create_experiment(args.experiment, artifact_location=(ROOT / "mlruns").as_uri())
+        mlflow.create_experiment(args.experiment, artifact_location=(mdir / "mlruns").as_uri())
     mlflow.set_experiment(args.experiment)
     with mlflow.start_run(run_name=name) as run:
         mlflow.set_tag("smoke_test", str(bool(args.limit)))
@@ -258,7 +245,7 @@ def _train(args, device, amp, name, out, log, run):
                 nn.utils.clip_grad_norm_(model.parameters(), 1.0)
                 scaler.step(opt); scaler.update(); sched.step()
                 tl += loss.item() * len(y); tc += (outp.argmax(1) == y).sum().item(); tn += len(y)
-            v = evaluate(model, dl["val"], device, C, amp, nn.CrossEntropyLoss())
+            v = evaluate_loader(model, dl["val"], device, C, amp)
             row = [ep, opt.param_groups[0]["lr"], tl / tn, tc / tn, v["loss"], v["top1"], v["top5"], v["macro_f1"],
                    time.time() - t0]
             w.writerow(row); fcsv.flush()
@@ -281,10 +268,8 @@ def _train(args, device, amp, name, out, log, run):
     # ---- test with the best (by val) checkpoint ----
     ck = torch.load(out / "best.pt", map_location=device)
     model.load_state_dict(ck["model"])
-    t = evaluate(model, dl["test"], device, C, amp, nn.CrossEntropyLoss())
-    persons = np.array([r.split("/")[0] for r in ds["test"].rels])
-    per = {str(p): dict(videos=int((persons == p).sum()), top1=float((t["pred"][persons == p] == t["y"][persons == p]).mean()))
-           for p in sorted(set(persons))}
+    t = evaluate_loader(model, dl["test"], device, C, amp)
+    per = per_person_accuracy(ds["test"].rels, t["y"], t["pred"])
     res = dict(best_epoch=ck["epoch"], test_top1=t["top1"], test_top5=t["top5"], test_macro_f1=t["macro_f1"],
                test_loss=t["loss"], test_videos=len(t["y"]), val_at_best=ck["val"])
     (out / "test_metrics.json").write_text(json.dumps(res, indent=1), encoding="utf-8")

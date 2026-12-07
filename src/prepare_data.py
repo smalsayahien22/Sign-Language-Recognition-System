@@ -218,9 +218,10 @@ def fix_length(s, n=SEQ_LEN):
 
 
 # ----------------------------- torch dataset -----------------------------
-def feat_path(rel):
+def feat_path(rel, base=None):
+    """splits.json entry -> npz path under `base` (default FEATURES)."""
     r = Path(rel)
-    return FEATURES / r.parent / ((r.stem if r.suffix.lower() == ".mp4" else r.name) + ".npz")
+    return Path(base or FEATURES) / r.parent / ((r.stem if r.suffix.lower() == ".mp4" else r.name) + ".npz")
 
 
 try:
@@ -230,8 +231,9 @@ try:
     class KeypointDataset(Dataset):
         """splits.json entry -> (x[64,142], hand_mask[64,2], frame_mask[64], label)."""
 
-        def __init__(self, rels, classes, train=False, seed=0, p_flip=0.5):
+        def __init__(self, rels, classes, train=False, seed=0, p_flip=0.5, features_dir=None):
             self.rels, self.train, self.p_flip = list(rels), train, p_flip
+            self.features_dir = features_dir          # None -> FEATURES
             self.bad = set()                         # samples where preprocessing failed (skipped)
             self.cls = {c: i for i, c in enumerate(classes)}
             self.rng = np.random.default_rng(seed)
@@ -242,7 +244,7 @@ try:
 
         def _load(self, rel):
             if rel not in self.cache:
-                self.cache[rel] = preprocess_sample(feat_path(rel))
+                self.cache[rel] = preprocess_sample(feat_path(rel, self.features_dir))
             return self.cache[rel]
 
         def __getitem__(self, i):

@@ -1,0 +1,13 @@
+# GP2 evaluation image: evaluates a checkpoint on keypoint files. Data and checkpoint are NOT baked in (volumes).
+#   docker build -f docker/Dockerfile.eval -t gp2-eval .
+#   docker run --rm -v /path/to/data:/data gp2-eval \
+#       --ckpt /data/best.pt --features /data/features_v2 --splits /data/splits.json --split test
+FROM python:3.12-slim
+
+WORKDIR /app
+# evaluate.py only needs torch (CPU) + numpy + scikit-learn; mlflow/pytest/matplotlib (tests, training) are left out.
+# Keep these ranges in sync with requirements-gp2.txt.
+RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu     "torch>=2.4" "numpy>=1.26" "scikit-learn>=1.4"
+
+COPY src/ src/
+ENTRYPOINT ["python", "src/evaluate.py"]

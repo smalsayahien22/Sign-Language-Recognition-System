@@ -58,6 +58,29 @@ src/               الكود
   2. ولّد النقاط: `python src/run_extraction.py` (يكتب `features_v2/`، ويحتاج بيئة فيها mediapipe و opencv، ويأخذ ساعات).
   3. ثم `python src/build_splits.py` لبناء `splits/`.
 
+## How to run tests and evaluation
+
+**الاختبارات** (بيانات مولّدة، بدون داتا حقيقية ولا mediapipe):
+```
+pip install -r requirements-gp2.txt          # torch نسخة CPU + pytest + mlflow + scikit-learn
+python -m pytest tests -q
+```
+- `tests/synthetic.py` يولّد ملفات npz بنفس صيغة الاستخراج + `splits.json` + checkpoint بأوزان عشوائية (يُستخدم بالاختبارات وبالـ CI).
+
+**التقييم** (checkpoint على split معيّن، يطبع JSON فيه top-1 و top-5 و macro-F1 والدقة لكل شخص):
+```
+python src/evaluate.py --ckpt outputs/runs/<name>/best.pt --features features_v2 --split test
+# --split train|val|test ، --fold لتغيير الـ fold المخزّن بالـ checkpoint ، --out res.json لحفظ الناتج
+```
+
+**التقييم داخل Docker** (الـ features والـ checkpoint بتنركّب كـ volume، ما بتنحط بالصورة):
+```
+docker build -f docker/Dockerfile.eval -t gp2-eval .
+docker run --rm -v /path/to/data:/data gp2-eval     --ckpt /data/best.pt --features /data/features_v2 --splits /data/splits.json --split test
+```
+- **CI** (`.github/workflows/gp2.yml`): بيشغّل pytest، ثم يبني الصورة ويجرّبها على بيانات مولّدة مع checkpoint عشوائي (فحص تشغيل فقط، مش دقة). دفع الصورة على Docker Hub من `main` فقط.
+- `src/train.py` يستورد دوال المقاييس من `src/evaluate.py` (تنفيذ واحد للمقاييس).
+
 ## ملاحظات عن الداتا
 - المجلدات 01/02/03 = ثلاثة أشخاص (signers) والأرقام 0160..0310 = الإشارة.
 - في `02/test` يوجد 160 عينة على شكل فولدرات صور jpg بدل mp4 (تُعالج بنفس الصيغة).

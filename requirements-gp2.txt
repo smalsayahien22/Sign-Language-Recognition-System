@@ -1,0 +1,9 @@
+# GP2 tests + evaluation (no mediapipe / opencv: they work on the extracted .npz files, not on video).
+# CPU build of torch (small); for GPU training use your own CUDA build instead.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch>=2.4
+numpy>=1.26
+scikit-learn>=1.4
+matplotlib>=3.8
+mlflow>=3.0
+pytest>=8.0
