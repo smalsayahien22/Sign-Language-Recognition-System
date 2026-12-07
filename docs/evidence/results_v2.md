@@ -24,3 +24,13 @@ Leave-one-signer-out: the test set is the held-out signer (never seen in trainin
 - Signer 02 is the hardest held-out signer for both models.
 - Process exit code 127 for the GRU runs: the Python process crashes natively at interpreter shutdown (after `main()` returns, reproduced with a wrapper that prints after main). It happens only for GRU on CUDA (not with `--device cpu`, not for the CNN-Transformer). All results, artifacts and the model were written before the crash; the three MLflow runs are FINISHED and contain test metrics, 6 artifacts and a logged model. The cause was not investigated further.
 - Earlier runs on split v1 (day-based) are not comparable: see `error_analysis_v1.md`.
+
+## Reproducibility (same config, same seed, run twice)
+
+By mistake, the cnn_transformer + flip runs were executed a second time with identical settings (the no-flip chain was started without `--no-flip`, and flip is the default). The second runs are kept in MLflow with tag `purpose=reproducibility_check` (and `reproduces_run=<original run ID>`). Top-1, best epoch and test loss are identical, i.e. training is repeatable with a fixed seed on this machine (same GPU, same software).
+
+| Fold | Original run | Re-run | Top-1 original | Top-1 re-run | Best epoch original | Best epoch re-run |
+|---|---|---|---|---|---|---|
+| holdout_01 | `f9d89a64440c49e6b14200a89406dd2f` | `34a46e578e3f4d9092d716819971a8d3` | 78.74 | 78.74 | 54 | 54 |
+| holdout_02 | `01c8ef453ed0448e8c1b9bd9146953cb` | `52dbb01a873344369764f591ab211d90` | 64.22 | 64.22 | 23 | 23 |
+| holdout_03 | `c1d615f11acd455493ba6f8662e30b8a` | `e2375d518cef4006a373314470a03387` | 72.45 | 72.45 | 12 | 12 |
