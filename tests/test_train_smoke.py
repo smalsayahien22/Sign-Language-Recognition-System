@@ -32,3 +32,23 @@ def test_train_smoke_then_evaluate(synth, tmp_path, capsys):
     import mlflow
     mlflow.set_tracking_uri("sqlite:///" + (tmp_path / "ml" / "mlflow.db").as_posix())
     assert mlflow.get_experiment_by_name("sujood-smoke") is not None
+
+
+def test_final_fit_merges_val_and_tags_stage(synth, tmp_path):
+    # why: --final-fit must train on train+val for exactly N epochs without early stopping, and the MLflow
+    # tag stage must separate final runs from model-selection runs
+    import mlflow
+    base = ["--fold", "holdout_03", "--limit", "60", "--batch-size", "8", "--no-amp", "--d-model", "32", "--layers", "1",
+            "--features", str(synth["features"]), "--runs-dir", str(tmp_path / "runs"),
+            "--mlflow-dir", str(tmp_path / "ml"), "--patience", "1"]
+    train.main(base + ["--epochs", "2", "--name", "sel"])
+    train.main(base + ["--epochs", "9", "--final-fit", "3", "--name", "fin"])   # --final-fit overrides --epochs
+    rows = (tmp_path / "runs" / "fin" / "log.csv").read_text().strip().splitlines()
+    assert len(rows) == 1 + 3
+    cfg = json.loads((tmp_path / "runs" / "fin" / "config.json").read_text())
+    assert cfg["sizes"]["train"] == 42 + 9 and "val" not in cfg["sizes"]      # 70% + 15% of 60
+    assert json.loads((tmp_path / "runs" / "fin" / "test_metrics.json").read_text())["best_epoch"] == 3
+    mlflow.set_tracking_uri("sqlite:///" + (tmp_path / "ml" / "mlflow.db").as_posix())
+    runs = mlflow.search_runs(experiment_names=["sujood-smoke"], output_format="list")
+    stage = {r.info.run_name: r.data.tags["stage"] for r in runs}
+    assert stage == {"sel": "selection", "fin": "final"}

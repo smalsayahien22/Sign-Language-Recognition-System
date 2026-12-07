@@ -64,6 +64,9 @@ def parse_args(argv=None):
     a.add_argument("--workers", type=int, default=0, help="0 = main process (datasets cache preprocessed samples in RAM)")
     a.add_argument("--name", default=None)
     a.add_argument("--splits", default=str(ROOT / "splits" / "splits.json"))
+    a.add_argument("--final-fit", type=int, default=0, metavar="N",
+                   help="final run: train on train+val for exactly N epochs (no early stopping, no val), evaluate the "
+                        "last epoch on test; overrides --epochs; MLflow tag stage=final (normal runs: stage=selection)")
     a.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto", help="auto = GPU if available")
     a.add_argument("--limit", type=int, default=None, help="smoke test: use N ready files, random 70/15/15 split")
     a.add_argument("--experiment", default="sujood-ksl", help="MLflow experiment name")
@@ -125,9 +128,18 @@ def smoke_split(args):
     return {"train": rels[: int(.7 * n)], "val": rels[int(.7 * n): int(.85 * n)], "test": rels[int(.85 * n):]}, classes
 
 
+def merge_val(parts):
+    """--final-fit: the validation videos join the training set (the epoch count was chosen on them earlier)."""
+    parts = dict(parts)
+    parts["train"] = parts["train"] + parts.pop("val")
+    return parts
+
+
 def make_data(args):
     if args.limit:
         parts, classes = smoke_split(args)
+        if args.final_fit:
+            parts = merge_val(parts)
         p_flip = 0.5 if args.flip else 0.0
         return {k: KeypointDataset(v, classes, train=(k == "train"), seed=args.seed, p_flip=p_flip,
                                 features_dir=args.features) for k, v in parts.items()}, classes
@@ -137,6 +149,8 @@ def make_data(args):
     parts = {k: list(f[k]) for k in ("train", "val", "test") if k in f}
     if "val" not in parts:
         parts["train"], parts["val"] = carve_val(parts["train"], args.val_from_train, args.seed)
+    if args.final_fit:
+        parts = merge_val(parts)
     p_flip = 0.5 if args.flip else 0.0
     ds = {k: KeypointDataset(v, classes, train=(k == "train"), seed=args.seed, p_flip=p_flip, features_dir=args.features)
           for k, v in parts.items()}
@@ -167,6 +181,8 @@ def main(argv=None):
                  "run `git status`, commit, then train again. (Smoke runs with --limit are exempt.)")
     if args.limit and args.experiment == "sujood-ksl":
         args.experiment = "sujood-smoke"   # smoke runs never pollute the real experiment
+    if args.final_fit:
+        args.epochs = args.final_fit
     seed_all(args.seed)
     want = args.device if args.device != "auto" else ("cuda" if torch.cuda.is_available() else "cpu")
     device = torch.device(want)
@@ -188,6 +204,7 @@ def main(argv=None):
     mlflow.set_experiment(args.experiment)
     with mlflow.start_run(run_name=name) as run:
         mlflow.set_tag("smoke_test", str(bool(args.limit)))
+        mlflow.set_tag("stage", "final" if args.final_fit else "selection")
         mlflow.set_tag("git_dirty", str(dirty).lower())
         _train(args, device, amp, name, out, log, run)
     logf.close()
@@ -229,6 +246,10 @@ def _train(args, device, amp, name, out, log, run):
     crit = nn.CrossEntropyLoss(label_smoothing=args.label_smoothing)
     scaler = torch.amp.GradScaler("cuda", enabled=amp)
 
+    final = args.final_fit > 0
+    if final:
+        log(f"FINAL FIT: train+val together ({len(ds['train'])} videos), exactly {args.epochs} epochs, "
+            "no early stopping; the last epoch is evaluated on test")
     sign = -1 if args.monitor == "val_loss" else 1
     best, best_ep, bad = -1e9, -1, 0
     with open(out / "log.csv", "w", newline="") as fcsv:
@@ -248,14 +269,22 @@ def _train(args, device, amp, name, out, log, run):
                 nn.utils.clip_grad_norm_(model.parameters(), 1.0)
                 scaler.step(opt); scaler.update(); sched.step()
                 tl += loss.item() * len(y); tc += (outp.argmax(1) == y).sum().item(); tn += len(y)
-            v = evaluate_loader(model, dl["val"], device, C, amp)
+            nan = float("nan")
+            v = dict(loss=nan, top1=nan, top5=nan, macro_f1=nan) if final                 else evaluate_loader(model, dl["val"], device, C, amp)
             row = [ep, opt.param_groups[0]["lr"], tl / tn, tc / tn, v["loss"], v["top1"], v["top5"], v["macro_f1"],
                    time.time() - t0]
             w.writerow(row); fcsv.flush()
-            mlflow.log_metrics({"lr": row[1], "train_loss": row[2], "train_acc": row[3], "val_loss": row[4],
-                                "val_acc": row[5], "val_top5": row[6], "val_f1": row[7], "epoch_sec": row[8]}, step=ep)
+            m = {"lr": row[1], "train_loss": row[2], "train_acc": row[3], "epoch_sec": row[8]}
+            if not final:
+                m.update(val_loss=row[4], val_acc=row[5], val_top5=row[6], val_f1=row[7])
+            mlflow.log_metrics(m, step=ep)
             log(f"ep {ep:3d} lr {row[1]:.2e} | train loss {row[2]:.3f} acc {row[3]:.3f} | val loss {row[4]:.3f} "
                 f"acc {row[5]:.3f} top5 {row[6]:.3f} f1 {row[7]:.3f} | {row[8]:.0f}s")
+            if final:                      # no val set: keep the last epoch
+                if ep == args.epochs:
+                    torch.save(dict(model=model.state_dict(), config=cfg, epoch=ep, classes=classes, val=None),
+                               out / "best.pt")
+                continue
             score = sign * {"val_acc": v["top1"], "val_f1": v["macro_f1"], "val_loss": v["loss"]}[args.monitor]
             if score > best:
                 best, best_ep, bad = score, ep, 0
@@ -278,7 +307,7 @@ def _train(args, device, amp, name, out, log, run):
     (out / "test_metrics.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
     (out / "per_person_test.json").write_text(json.dumps(per, indent=1), encoding="utf-8")
     save_confusion(t["y"], t["pred"], classes, out)
-    log(f"TEST (best epoch {ck['epoch']}): top1 {t['top1']:.4f} top5 {t['top5']:.4f} macro-F1 {t['macro_f1']:.4f}")
+    log(f"TEST ({'final fit, last' if final else 'best'} epoch {ck['epoch']}): top1 {t['top1']:.4f} top5 {t['top5']:.4f} macro-F1 {t['macro_f1']:.4f}")
     log("per-person test accuracy:", per)
 
     # ---- MLflow: final metrics, artifacts, model, run id ----
