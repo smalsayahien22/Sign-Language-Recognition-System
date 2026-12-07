@@ -15,3 +15,6 @@ outputs/runs/
 # MLflow tracking (sqlite metadata + artifacts)
 mlruns/
 mlflow.db
+
+# صور فيها وجوه من الداتا (الريبو عام)
+outputs/report_figures/

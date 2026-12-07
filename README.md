@@ -49,6 +49,15 @@ src/               الكود
 - الواجهة: `.venv_gpu\Scripts\python.exe -m mlflow ui --backend-store-uri sqlite:///mlflow.db --default-artifact-root ./mlruns` ثم http://127.0.0.1:5000
 - فحص سريع للخط كله بدون splits: `python src/train.py --fold holdout_03 --limit 200 --epochs 1`
 
+## Data
+
+- **الداتا:** KArSL (*Arabic Sign Language Database*). المرجع: A. H. A. Sidig, H. Luqman, S. Mahmoud, M. Mohandes, "KArSL: Arabic Sign Language Database", *ACM Transactions on Asian and Low-Resource Language Information Processing (TALLIP)*, 2021. نستخدم جزء الكلمات المنفصلة (151 كلمة، 3 أشخاص).
+- **غير مرفوعة على الريبو:** الفيديوهات الأصلية (`KArSLn/`) والنقاط المستخرجة (`features*/`)، لأن الفيديوهات تظهر فيها وجوه أشخاص حقيقيين، وحجمها كبير. كذلك صور التقرير (`outputs/report_figures/`) مستثناة لنفس السبب.
+- **كيف تحصل عليها:**
+  1. حصّل على KArSL من مؤلفيها (راجع البحث أعلاه لطريقة الطلب والترخيص)، وضعها في مجلد `KArSLn/` بجذر المشروع بنفس البنية (`01|02|03` / `train|test` / رقم الإشارة) مع `KARSL-150_Labels.xlsx`.
+  2. ولّد النقاط: `python src/run_extraction.py` (يكتب `features_v2/`، ويحتاج بيئة فيها mediapipe و opencv، ويأخذ ساعات).
+  3. ثم `python src/build_splits.py` لبناء `splits/`.
+
 ## ملاحظات عن الداتا
 - المجلدات 01/02/03 = ثلاثة أشخاص (signers) والأرقام 0160..0310 = الإشارة.
 - في `02/test` يوجد 160 عينة على شكل فولدرات صور jpg بدل mp4 (تُعالج بنفس الصيغة).
