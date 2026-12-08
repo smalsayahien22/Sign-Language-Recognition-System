@@ -32,6 +32,7 @@ FEATURES = config.features_dir()   # format 2: hands in detection order (assigne
 # ---- tunable settings (WRIST_MAX_SW calibrated on all of features_v2, see docs/evidence/wrist_threshold/) ----
 N_FEATURES = 14 + 126 + 2
 SEQ_LEN = 64
+SRC_FPS = 30.0          # frame rate of the training videos (KArSL): live streams are resampled to it
 WRIST_MAX_SW = 0.7      # max hand-wrist <-> pose-wrist distance, in shoulder widths (calibrated: scripts/wrist_threshold_analysis.py)
 MAX_GAP = 5             # longest gap (frames) that is interpolated
 SHOULDER_VIS_MIN = 0.5  # pose visibility needed to trust a shoulder
@@ -124,9 +125,41 @@ def preprocess_sample(npz_path):
                              z["hand_label"] if "hand_label" in z.files else None)
 
 
-def preprocess_arrays(pose, hands, found, frame_wh, pose_found, hand_label=None):
+def resample_grid(t, fps=SRC_FPS):
+    """Uniform time grid (seconds from the first frame) at `fps` covering timestamps t."""
+    t = np.maximum.accumulate(np.asarray(t, np.float64))
+    return np.arange(int(np.floor((t[-1] - t[0]) * fps + 1e-6)) + 1) / fps
+
+
+def resample_stream(t, fps, P, Hd, mask, *aux):
+    """Resample a keypoint stream with timestamps t (seconds, any frame rate, may have gaps) to `fps`.
+    P (T,7,2) pose, Hd (T,2,21,3) hands already assigned to [left, right], mask (T,2) hand present.
+    Pose and hands are linearly interpolated in time (a hand only when it is present in BOTH neighbouring frames, otherwise the
+    nearest frame is used, and the hand is present only if that frame has it). `aux` arrays (T,...) take the nearest frame.
+    A stream that already is at `fps` comes out unchanged. Returns P, Hd, mask, *aux on the new grid."""
+    t = np.maximum.accumulate(np.asarray(t, np.float64))
+    t = t - t[0]
+    g = resample_grid(t, fps)
+    i1 = np.clip(np.searchsorted(t, g, side="right"), 1, len(t) - 1)
+    i0 = i1 - 1
+    w = np.clip((g - t[i0]) / np.maximum(t[i1] - t[i0], 1e-9), 0.0, 1.0)
+    near = np.where(w < 0.5, i0, i1)
+
+    def lerp(a):
+        ww = w.reshape((-1,) + (1,) * (a.ndim - 1))
+        return a[i0] * (1 - ww) + a[i1] * ww
+    both = mask[i0] & mask[i1]
+    mask2 = mask[near]
+    Hd2 = np.where(both[:, :, None, None], lerp(Hd), Hd[near]) * mask2[:, :, None, None]
+    return (lerp(P).astype(np.float32), Hd2.astype(np.float32), mask2, *[a[near] for a in aux])
+
+
+def preprocess_arrays(pose, hands, found, frame_wh, pose_found, hand_label=None, timestamps=None, target_fps=SRC_FPS):
     """The same preprocessing from the arrays themselves (what extract_keypoints writes into the .npz; also used by
-    live_demo.py on frames from the camera). Returns None if shoulders are never reliably detected."""
+    live_demo.py on frames from the camera). Returns None if shoulders are never reliably detected.
+    timestamps (seconds per frame, live camera only): the stream is resampled to target_fps (the frame rate of the training
+    videos) after the hand assignment and the wrist filter and before the gap interpolation, so a camera that is slower
+    (or irregular) than 30 fps gives the model the same time axis as the dataset."""
     W, H = [float(v) for v in frame_wh]
     pose = np.array(pose, np.float32)            # (T,7,4) x,y,z,vis
     hands = np.array(hands, np.float32)          # (T,2,21,3)
@@ -165,6 +198,12 @@ def preprocess_arrays(pose, hands, found, frame_wh, pose_found, hand_label=None)
         mask[:, s] &= (d <= WRIST_MAX_SW) | ~wrist_ok
     filtered = found & ~mask                                # detected by MediaPipe but dropped by the filter
     Hd = Hd * mask[:, :, None, None]
+
+    # 3b) live camera: put the stream on the 30 fps time axis of the training videos
+    if timestamps is not None and T >= 2:
+        P, Hd, mask, found, filtered, sh_ok, reassigned = resample_stream(
+            timestamps, target_fps, P, Hd, mask, found, filtered, sh_ok, reassigned)
+        T = len(P)
 
     # 4) interpolation of short gaps (masks kept per hand)
     interp = np.zeros((T, 2), bool)

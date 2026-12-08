@@ -52,6 +52,7 @@ python src/live_demo.py --checkpoint <best.pt> --mode manual            # SPACE 
 python src/live_demo.py --checkpoint <best.pt> --dominant-hand right    # لمن يأشّر بإيده اليمنى (يقلب الفريم قبل MediaPipe)
 python src/live_demo.py --checkpoint <best.pt> --video clip.mp4 --mode whole --no-display
 ```
+تشخيص الكاميرا: `--fps-test 4` يقيس الـ fps الحقيقي (بدون حفظ صور)؛ `--record DIR --label 0160` يحفظ كل إشارة كملف npz بصيغة `features_v2` مع الـ timestamps والـ fps الحقيقي؛ ثم `python scripts/compare_live_vs_dataset.py --recordings DIR --checkpoint <best.pt>` يقارنها بفيديوهات نفس الكلمة بالداتا (عدد الفريمات، الـ fps، كشف كل يد، اليد المتحركة، عرض الكتفين، مدى حركة الرسغ) ويطلّع تقرير. الإشارة تُعاد قياسها لـ 30 fps حسب الـ timestamps قبل التجهيز (`--no-resample` للمقارنة)، والتفاصيل بـ `docs/evidence/fps_resampling.md`. حد إضافة الكلمة للجملة افتراضياً 40% وبيتعدّل من الشريط بالنافذة أو بمفتاحي + و -.
 أسماء الكلمات: `models/class_names.json` (من `scripts/export_class_names.py`). المفاتيح: SPACE، m (تبديل تلقائي/يدوي)، r (معايرة مستوى "اليد مرفوعة")، u (تراجع)، c (مسح)، q/ESC.
 الفريم يدخل المودل **بدون عكس** مثل الداتا (الأشخاص يحرّكون يدهم اليسرى غالباً)؛ العرض على الشاشة معكوس كمرآة فقط.
 

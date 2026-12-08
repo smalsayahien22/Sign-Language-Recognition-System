@@ -19,15 +19,17 @@ L_SH, R_SH, L_WR, R_WR = 1, 2, 5, 6
 VIS_MIN = 0.5
 
 
-def motion_signal(pose, hands, found, wh, prev=None):
+def motion_signal(pose, hands, found, wh, prev=None, dt=None):
     """Per-frame signal for the automatic segmentation.
     pose (7,4) raw MediaPipe values (x, y, z, visibility), hands (2,21,3), found (2,) bool, wh = (width, height) of the frame.
     Returns (drop, state, speed):
       drop  (2,) = (wrist y - shoulder-line y) / shoulder width for [left, right]; NaN when the wrist or a shoulder is not
             visible. Small = hand high (image y grows downwards).
       state = what the next call needs as `prev`.
-      speed = how fast the hands move since `prev`, in shoulder widths per frame: the larger of the wrist displacement and the
-            mean displacement of the 21 hand points (so finger-only signs, where the wrist hardly moves, still count)."""
+      speed = how fast the hands move since `prev`, in shoulder widths per 1/30 s: the larger of the wrist displacement and the
+            mean displacement of the 21 hand points (so finger-only signs, where the wrist hardly moves, still count).
+            dt = seconds since the previous frame; with it the speed does not depend on the camera frame rate
+            (None: the frames are 1/30 s apart)."""
     px = np.array([wh[0], wh[1]], np.float32)
     P = np.asarray(pose, np.float32)
     xy = P[:, :2] * px
@@ -51,7 +53,47 @@ def motion_signal(pose, hands, found, wh, prev=None):
         v = np.concatenate(d)
         if np.isfinite(v).any():
             speed = float(np.nanmax(v))
+            if dt is not None and dt > 1e-4:
+                speed *= (1.0 / 30.0) / dt
     return drop, state, speed
+
+
+class HandMotionTracker:
+    """Which hand moves more (over the last `window` frames): path length of the two pose wrists, in shoulder widths.
+    'left'/'right' are the LEFT/RIGHT of the person in the frame the model sees (the dataset signers move mostly the left)."""
+
+    def __init__(self, window=20):
+        self.w = deque(maxlen=window)
+        self._prev = None
+
+    def push(self, wrists):
+        """wrists (2,2) from motion_signal()['wr'] (NaN when not visible)."""
+        wrists = np.asarray(wrists, np.float32)
+        if self._prev is not None:
+            d = np.linalg.norm(wrists - self._prev, axis=1)
+            self.w.append(np.where(np.isfinite(d), d, 0.0))
+        self._prev = wrists
+
+    def moving_hand(self, min_path=0.15):
+        """'left', 'right', or None when neither hand moved at least min_path shoulder widths in the window."""
+        if not self.w:
+            return None
+        tot = np.sum(self.w, axis=0)
+        return None if tot.max() < min_path else ("left" if tot[0] >= tot[1] else "right")
+
+
+class FpsMeter:
+    """Frame rate from timestamps (seconds) of the last `window` frames."""
+
+    def __init__(self, window=30):
+        self.t = deque(maxlen=window)
+
+    def add(self, ts):
+        self.t.append(float(ts))
+
+    @property
+    def fps(self):
+        return (len(self.t) - 1) / (self.t[-1] - self.t[0]) if len(self.t) >= 2 and self.t[-1] > self.t[0] else 0.0
 
 
 class RestCalibrator:
@@ -176,21 +218,30 @@ class ManualSegmenter:
 
 
 def stack_frames(frames, wh, fps=30.0):
-    """frames: list of dicts with pose (7,4), hands (2,21,3), score (2,), found (2,), label (2,), pose_found (bool).
-    Returns the same arrays extract_keypoints.extract() writes into the .npz files (format 2)."""
-    return dict(pose=np.stack([f["pose"] for f in frames]).astype(np.float32),
+    """frames: list of dicts with pose (7,4), hands (2,21,3), score (2,), found (2,), label (2,), pose_found (bool) and
+    optionally t (capture time in seconds). Returns the same arrays extract_keypoints.extract() writes into the .npz files
+    (format 2); with timestamps also `timestamps` (T,) and `fps` = the REAL mean frame rate (T-1)/(duration)."""
+    ts = None
+    if all("t" in f for f in frames) and len(frames) >= 2:
+        ts = np.array([f["t"] for f in frames], np.float64)
+        if ts[-1] > ts[0]:
+            fps = (len(ts) - 1) / (ts[-1] - ts[0])
+    out = dict(pose=np.stack([f["pose"] for f in frames]).astype(np.float32),
                 hands=np.stack([f["hands"] for f in frames]).astype(np.float32),
                 hand_score=np.stack([f["score"] for f in frames]).astype(np.float32),
                 hand_found=np.stack([f["found"] for f in frames]).astype(bool),
                 hand_label=np.stack([f["label"] for f in frames]).astype(np.int8),
                 pose_found=np.array([f["pose_found"] for f in frames], bool),
                 frame_wh=np.array(wh), fps=np.float32(fps))
+    if ts is not None:
+        out["timestamps"] = ts
+    return out
 
 
 class Sentence:
     """Words under the camera. A word is added only when its confidence >= min_conf."""
 
-    def __init__(self, min_conf=0.5):
+    def __init__(self, min_conf=0.4):
         self.min_conf = min_conf
         self.words = []                     # list of (class_id, confidence)
 

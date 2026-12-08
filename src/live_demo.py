@@ -13,14 +13,25 @@ Direction: the frame that goes into MediaPipe / the model is NOT mirrored, like 
 screen is mirrored (comfortable like a mirror). The signers of the dataset move mostly their LEFT hand, so
 --dominant-hand right (default left) flips the frame horizontally BEFORE MediaPipe for a user who signs with the right hand.
 
+Frame rate: the camera may be slower or irregular compared with the 30 fps of the training videos. Every frame carries its
+capture time; before the preparation the stream is resampled to 30 fps by these timestamps (prepare_data.resample_stream; switch
+off with --no-resample to compare). Frames are grabbed by a separate thread, so a slow detection does not corrupt the timestamps.
+
+Diagnosis: --record DIR saves every cut sign as an .npz in the format of features_v2 (+ timestamps, the real fps, the label given
+with --label) for scripts/compare_live_vs_dataset.py; the screen shows fps, shoulders, shoulder width and the moving hand.
+--fps-test SECONDS only measures the camera / processing frame rate (nothing is saved or shown).
+
 Keys: SPACE start/end of a sign (manual mode) | m switch auto/manual | r calibrate the 'raised' level (hands relaxed) | u undo last word | c clear sentence | q or ESC quit
 Segmentation (auto): a sign starts when a hand is raised above --raise-level AND moves, and ends when both hands are low
 or the motion stops (all thresholds are options, see --help).
 """
 import argparse
+import functools
 import json
 import sys
+import threading
 import time
+from collections import deque
 from pathlib import Path
 
 import cv2
@@ -58,10 +69,12 @@ def load_names(path):
 
 
 @torch.no_grad()
-def predict(model, classes, raw, topk=3):
-    """raw: arrays of stack_frames(). Returns [(class_id, probability)] or None when the shoulders were never seen."""
+def predict(model, classes, raw, topk=3, resample=True):
+    """raw: arrays of stack_frames(). Returns [(class_id, probability)] or None when the shoulders were never seen.
+    With timestamps in raw (camera) and resample=True the stream is put on the 30 fps time axis of the training videos."""
+    ts = raw.get("timestamps") if resample else None
     s = pp.preprocess_arrays(raw["pose"], raw["hands"], raw["hand_found"], raw["frame_wh"], raw["pose_found"],
-                             raw["hand_label"])
+                             raw["hand_label"], timestamps=ts)
     if s is None:
         return None
     o = pp.fix_length(s)
@@ -90,10 +103,56 @@ class Detector:
         self.pose.close()
 
 
+class FrameGrabber(threading.Thread):
+    """Reads the camera in its own thread and stamps every frame with the time it arrived (seconds since start).
+    At most `maxlen` frames wait for the detection; older ones are dropped (counted) - the timestamps of the frames that are
+    processed stay correct, and the resampling to 30 fps fills the gaps."""
+
+    def __init__(self, cap, maxlen=6):
+        super().__init__(daemon=True)
+        self.cap, self.q, self.cv = cap, deque(maxlen=maxlen), threading.Condition()
+        self.stop_flag, self.ended, self.n_grabbed, self.n_dropped = False, False, 0, 0
+        self.meter, self.t0 = sl.FpsMeter(60), time.monotonic()
+
+    def run(self):
+        while not self.stop_flag:
+            ok, frame = self.cap.read()
+            t = time.monotonic() - self.t0
+            with self.cv:
+                if not ok:
+                    self.ended = True
+                    self.cv.notify_all()
+                    return
+                if len(self.q) == self.q.maxlen:
+                    self.n_dropped += 1
+                self.q.append((t, frame))
+                self.n_grabbed += 1
+                self.meter.add(t)
+                self.cv.notify()
+
+    def get(self, timeout=1.0):
+        with self.cv:
+            if not self.q and not self.ended:
+                self.cv.wait(timeout)
+            return self.q.popleft() if self.q else None
+
+    def stop(self):
+        self.stop_flag = True
+
+
+def save_recording(rec_dir, raw, settings, label, top3, counter):
+    """One cut sign -> .npz in the format of features_v2 (extract_keypoints) + timestamps, real fps, label and the prediction."""
+    rec_dir = Path(rec_dir)
+    rec_dir.mkdir(parents=True, exist_ok=True)
+    f = rec_dir / f"{time.strftime('%Y%m%d_%H%M%S')}_{counter:03d}_{label or 'nolabel'}.npz"
+    extra = dict(settings=np.array(json.dumps(settings)), label=np.array(label or ""),
+                 prediction=np.array(json.dumps([[c, q] for c, q in (top3 or [])])))
+    np.savez_compressed(f, **raw, **extra)
+    return f
+
+
 # ----------------------------------------------------------------------------- drawing
-_FONT = None
-
-
+@functools.lru_cache(maxsize=16)
 def _font(size):
     from PIL import ImageFont
     for f in ("segoeui.ttf", "tahoma.ttf", "arial.ttf", "DejaVuSans.ttf"):
@@ -104,23 +163,28 @@ def _font(size):
     return ImageFont.load_default()
 
 
-def put_text(img, text, xy, size=26, color=(255, 255, 255), arabic=True):
-    """Text with Arabic shaping (OpenCV cannot draw Arabic). img BGR, modified in place."""
+def draw_texts(img, items):
+    """Draw several texts with ONE conversion of the image (OpenCV cannot draw Arabic; PIL can, but converting the frame for every
+    text cost ~50 ms per frame). items: [(text, (x, y), size, (b, g, r), arabic)]. img BGR, modified in place."""
     from PIL import Image, ImageDraw
-    if arabic:
-        try:
-            import arabic_reshaper
-            from bidi.algorithm import get_display
-            text = get_display(arabic_reshaper.reshape(str(text)))
-        except ImportError:
-            pass
     pil = Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
     d = ImageDraw.Draw(pil)
-    f = _font(size)
-    x, y = xy
-    d.text((x + 1, y + 1), text, font=f, fill=(0, 0, 0))
-    d.text((x, y), text, font=f, fill=(color[2], color[1], color[0]))
+    for text, (x, y), size, color, arabic in items:
+        if arabic:
+            try:
+                import arabic_reshaper
+                from bidi.algorithm import get_display
+                text = get_display(arabic_reshaper.reshape(str(text)))
+            except ImportError:
+                pass
+        f = _font(size)
+        d.text((x + 1, y + 1), str(text), font=f, fill=(0, 0, 0))
+        d.text((x, y), str(text), font=f, fill=(color[2], color[1], color[0]))
     img[:] = cv2.cvtColor(np.array(pil), cv2.COLOR_RGB2BGR)
+
+
+def put_text(img, text, xy, size=26, color=(255, 255, 255), arabic=True):
+    draw_texts(img, [(text, xy, size, color, arabic)])
 
 
 def draw_skeleton(img, fr, flipped_input):
@@ -144,7 +208,7 @@ def draw_skeleton(img, fr, flipped_input):
                 cv2.circle(img, pt(*H[j, :2]), 3, (255, 255, 255), -1)
 
 
-def render(raw, fr, flipped_input, status, top3, sentence_text, names, lang, sentence_words):
+def render(raw, fr, flipped_input, status, top3, sentence_text, names, lang, sentence_words, diag=()):
     img = raw.copy()
     draw_skeleton(img, fr, flipped_input)
     img = cv2.flip(img, 1)                      # mirror view only for the screen
@@ -155,19 +219,32 @@ def render(raw, fr, flipped_input, status, top3, sentence_text, names, lang, sen
     ar = lang == "ar"
     shade = img.copy()
     cv2.rectangle(shade, (0, 0), (w, 44), (0, 0, 0), -1)
+    if diag:
+        cv2.rectangle(shade, (0, 44), (470, 44 + 26 * len(diag) + 6), (0, 0, 0), -1)
     cv2.rectangle(shade, (w - 330, 44), (w, 44 + 40 * (len(top3) + 1)), (0, 0, 0), -1)
     cv2.rectangle(shade, (0, h - 70), (w, h), (0, 0, 0), -1)
     img = cv2.addWeighted(shade, 0.55, img, 0.45, 0)
-    put_text(img, status, (10, 8), 24, (255, 255, 255), arabic=False)
-    put_text(img, "Top 3", (w - 320, 48), 22, (180, 180, 180), arabic=False)
+    items = [(status, (10, 8), 24, (255, 255, 255), False)]
+    for i, line in enumerate(diag):
+        items.append((line, (8, 48 + 26 * i), 19, (255, 230, 120), False))
+    items.append(("Top 3", (w - 320, 48), 22, (180, 180, 180), False))
     for i, (cid, p) in enumerate(top3):
         nm = names.get(cid, (cid, cid))[0 if ar else 1]
-        put_text(img, f"{p * 100:4.0f}%  {nm}", (w - 320, 48 + 40 * (i + 1)), 26, (255, 255, 255), arabic=ar)
-    put_text(img, sentence_text if sentence_words else "...", (12, h - 62), 40, (120, 255, 120), arabic=ar)
+        items.append((f"{p * 100:4.0f}%  {nm}", (w - 320, 48 + 40 * (i + 1)), 26, (255, 255, 255), ar))
+    items.append((sentence_text if sentence_words else "...", (12, h - 62), 40, (120, 255, 120), ar))
+    draw_texts(img, items)
     return img
 
 
 # ----------------------------------------------------------------------------- main loop
+def shoulder_info(fr, wh):
+    """(detected, width in pixels) of the shoulders in this frame."""
+    P = fr["pose"]
+    if not fr["pose_found"] or P[sl.L_SH, 3] < sl.VIS_MIN or P[sl.R_SH, 3] < sl.VIS_MIN:
+        return False, 0.0
+    return True, float(np.linalg.norm((P[sl.L_SH, :2] - P[sl.R_SH, :2]) * np.array(wh, np.float32)))
+
+
 def run(args):
     model, classes = load_model(args.checkpoint)
     names = load_names(args.names)
@@ -182,19 +259,35 @@ def run(args):
     cap = cv2.VideoCapture(src)
     if not cap.isOpened():
         sys.exit(f"cannot open {'video ' + str(args.video) if args.video else 'camera ' + str(args.camera)}")
-    fps = (cap.get(cv2.CAP_PROP_FPS) or 30.0) if args.video else 30.0
+    nominal_fps = cap.get(cv2.CAP_PROP_FPS) or 0.0
+    fps_file = (nominal_fps or 30.0) if args.video else None
     wh = (int(cap.get(3)), int(cap.get(4)))
+    grab = None if args.video else FrameGrabber(cap)
+    if grab:
+        grab.start()
     show = not args.no_display
-    top3, last_msg, prev_sig, n, t0 = [], "", None, 0, time.monotonic()
-    calib = sl.RestCalibrator()
+    win = "Sujood - live sign recognition"
+    top3, last_msg, prev_sig, n, rec_n = [], "", None, 0, 0
+    calib, tracker, proc_meter = sl.RestCalibrator(), sl.HandMotionTracker(), sl.FpsMeter(30)
     if args.calibrate and not args.video:
         calib.start()
-    whole, results = [], []
+    whole, results, prev_ts = [], [], None
+    if show:
+        cv2.namedWindow(win)
+        cv2.createTrackbar("add-word threshold %", win, int(round(args.min_conf * 100)), 100,
+                           lambda v: setattr(sentence, "min_conf", v / 100.0))
 
     def classify(seg, why):
-        nonlocal top3, last_msg
-        raw = sl.stack_frames(seg, wh, fps)
-        res = predict(model, classes, raw, 3)
+        nonlocal top3, last_msg, rec_n
+        raw = sl.stack_frames(seg, wh, fps_file or 30.0)
+        res = predict(model, classes, raw, 3, resample=not args.no_resample)
+        if args.record:
+            rec_n += 1
+            f = save_recording(args.record, raw, dict(
+                source="video" if args.video else "camera", frame_wh=list(wh), camera_nominal_fps=nominal_fps,
+                real_fps_of_this_sign=float(raw["fps"]), input_flipped_before_mediapipe=flipped, mode=why,
+                resample_to_30fps=not args.no_resample, hand_cfg=rx.CFG, format="features_v2 (+timestamps)"), args.label, res, rec_n)
+            print(f"  recorded {f.name}: {len(seg)} frames, real fps {float(raw['fps']):.1f}", flush=True)
         if res is None:
             last_msg = "no shoulders detected"
             return
@@ -202,54 +295,87 @@ def run(args):
         cid, p = res[0]
         added = sentence.add(cid, p)
         nm = names.get(cid, (cid, cid))
-        last_msg = f"{nm[1]} ({p * 100:.0f}%)" + ("" if added else " - below threshold, not added")
-        print(f"[{why}] {len(seg)} frames -> " + " | ".join(f"{c} {names.get(c, (c, c))[1]} {q * 100:.0f}%" for c, q in res),
-              "| added" if added else "| NOT added", flush=True)
-        results.append(dict(frames=len(seg), top3=[(c, q) for c, q in res], added=added))
+        last_msg = f"{nm[1]} ({p * 100:.0f}%)" + ("" if added else f" - below {sentence.min_conf * 100:.0f}%, not added")
+        print(f"[{why}] {len(seg)} frames, {float(raw['fps']):.1f} fps -> " + " | ".join(
+            f"{c} {names.get(c, (c, c))[1]} {q * 100:.0f}%" for c, q in res), "| added" if added else "| NOT added", flush=True)
+        results.append(dict(frames=len(seg), fps=float(raw["fps"]), top3=[(c, q) for c, q in res], added=added))
 
-    while True:
-        ok, raw = cap.read()
-        if not ok:
-            break
-        ts = (n * 1000.0 / fps) if args.video else (time.monotonic() - t0) * 1000
-        n += 1
-        fr = det(cv2.flip(raw, 1) if flipped else raw, ts)
-        if mode == "whole":
-            whole.append(fr)
-            seg = None
-        else:
-            drop, prev_sig, speed = sl.motion_signal(fr["pose"], fr["hands"], fr["found"], wh, prev_sig)
-            new_level = calib.push(drop)
-            if new_level is not None:
-                params.raise_level = new_level
-                last_msg = f"calibrated: raise level {new_level:.2f} shoulder widths"
-                print(last_msg, flush=True)
-            seg = None if calib.running else (auto if mode == "auto" else manual).push(fr, drop, speed)
-        if seg:
-            classify(seg, mode)
-        if show:
-            rec = (auto if mode == "auto" else manual).recording if mode != "whole" else True
-            status = (f"CALIBRATING: keep both hands relaxed ({len(calib.vals)}/{calib.n})" if calib.running
-                      else f"mode: {mode}   {'REC' if rec else 'ready'}   {last_msg}")
-            cv2.imshow("Sujood - live sign recognition", render(
-                raw, fr, flipped, status, top3, sentence.text(names, args.lang), names, args.lang, sentence.words))
-            k = cv2.waitKey(1) & 0xFF
-            if k in (27, ord("q")):
-                break
-            if k == ord(" ") and mode == "manual":
-                seg = manual.toggle()
-                if seg:
-                    classify(seg, "manual")
-            elif k == ord("m") and mode in ("auto", "manual"):
-                mode = "manual" if mode == "auto" else "auto"
-                auto.reset(); manual.recording = False
-            elif k == ord("r") and mode in ("auto", "manual"):
-                calib.start(); auto.reset()
-            elif k == ord("u"):
-                sentence.undo()
-            elif k == ord("c"):
-                sentence.clear()
-    cap.release()
+    try:
+        while True:
+            if args.video:
+                ok, raw = cap.read()
+                if not ok:
+                    break
+                ts = n / fps_file
+            else:
+                item = grab.get(1.0)
+                if item is None:
+                    if grab.ended:
+                        break
+                    if show and (cv2.waitKey(1) & 0xFF) in (27, ord("q")):
+                        break
+                    continue
+                ts, raw = item
+            n += 1
+            proc_meter.add(ts)
+            fr = det(cv2.flip(raw, 1) if flipped else raw, ts * 1000.0)
+            fr["t"] = ts
+            ok_sh, sh_px = shoulder_info(fr, wh)
+            if mode == "whole":
+                whole.append(fr)
+                seg = None
+            else:
+                if fr["pose_found"]:
+                    dt = None if prev_ts is None else ts - prev_ts
+                    drop, prev_sig, speed = sl.motion_signal(fr["pose"], fr["hands"], fr["found"], wh, prev_sig, dt)
+                    tracker.push(prev_sig["wr"])
+                else:
+                    drop, speed = np.full(2, np.nan, np.float32), 0.0
+                new_level = calib.push(drop)
+                if new_level is not None:
+                    params.raise_level = new_level
+                    last_msg = f"calibrated: raise level {new_level:.2f} shoulder widths"
+                    print(last_msg, flush=True)
+                seg = None if calib.running else (auto if mode == "auto" else manual).push(fr, drop, speed)
+            prev_ts = ts
+            if seg:
+                classify(seg, mode)
+            if show:
+                rec = (auto if mode == "auto" else manual).recording if mode != "whole" else True
+                status = (f"CALIBRATING: keep both hands relaxed ({len(calib.vals)}/{calib.n})" if calib.running
+                          else f"mode: {mode}   {'REC' if rec else 'ready'}   {last_msg}")
+                mh = tracker.moving_hand()
+                diag = [f"fps: camera {(grab.meter.fps if grab else nominal_fps):.1f} | processed {proc_meter.fps:.1f}"
+                        + (f" | dropped {grab.n_dropped}" if grab else " (video file)"),
+                        f"shoulders: {'detected' if ok_sh else 'NOT detected'} | width {sh_px:.0f} px of {wh[0]} px frame",
+                        f"moving hand (model input): {mh or '-'}",
+                        f"add-word threshold: {sentence.min_conf * 100:.0f}% (slider, + / -)"]
+                cv2.imshow(win, render(raw, fr, flipped, status, top3, sentence.text(names, args.lang), names, args.lang,
+                                       sentence.words, diag))
+                k = cv2.waitKey(1) & 0xFF
+                if k in (27, ord("q")):
+                    break
+                if k == ord(" ") and mode == "manual":
+                    seg = manual.toggle()
+                    if seg:
+                        classify(seg, "manual")
+                elif k == ord("m") and mode in ("auto", "manual"):
+                    mode = "manual" if mode == "auto" else "auto"
+                    auto.reset(); manual.recording = False
+                elif k == ord("r") and mode in ("auto", "manual"):
+                    calib.start(); auto.reset()
+                elif k in (ord("+"), ord("=")):
+                    cv2.setTrackbarPos("add-word threshold %", win, min(100, int(round(sentence.min_conf * 100)) + 5))
+                elif k in (ord("-"), ord("_")):
+                    cv2.setTrackbarPos("add-word threshold %", win, max(0, int(round(sentence.min_conf * 100)) - 5))
+                elif k == ord("u"):
+                    sentence.undo()
+                elif k == ord("c"):
+                    sentence.clear()
+    finally:
+        if grab:
+            grab.stop()
+        cap.release()
     if mode == "whole":
         if len(whole) >= 2:
             classify(whole, "whole video")
@@ -264,9 +390,65 @@ def run(args):
     return results
 
 
+def fps_test(args):
+    """Measure the real frame rate: (A) the camera alone, (B) read + MediaPipe in one loop, (C) grabber thread + MediaPipe,
+    (D) like B plus the drawing of the first version of the demo (6 texts, one image conversion each), (E) like C plus the
+    current drawing (one conversion per frame). Frames are discarded: nothing is saved or shown."""
+    sec = args.fps_test
+    res = {}
+    dummy = dict(pose=np.zeros((7, 4), np.float32), hands=np.zeros((2, 21, 3), np.float32), found=np.zeros(2, bool), pose_found=False)
+    for tag in ("A camera only", "B sequential read+detect", "C thread + detect", "D sequential + old drawing", "E thread + new drawing"):
+        cap = cv2.VideoCapture(args.camera)
+        for _ in range(10):                  # the driver needs a moment to release the camera between the tests
+            if cap.isOpened():
+                break
+            time.sleep(0.5)
+            cap = cv2.VideoCapture(args.camera)
+        if not cap.isOpened():
+            sys.exit("cannot open camera")
+        nominal = cap.get(cv2.CAP_PROP_FPS)
+        wh = (int(cap.get(3)), int(cap.get(4)))
+        det = Detector() if not tag.startswith("A") else None
+        meter, t0, nproc = sl.FpsMeter(10 ** 6), time.monotonic(), 0
+        grab = FrameGrabber(cap) if tag[0] in "CE" else None
+        if grab:
+            grab.start()
+        while time.monotonic() - t0 < sec:
+            if grab:
+                item = grab.get(1.0)
+                if item is None:
+                    continue
+                ts, frame = item
+            else:
+                ok, frame = cap.read()
+                if not ok:
+                    break
+                ts = time.monotonic() - t0
+            meter.add(ts)
+            nproc += 1
+            if det:
+                det(frame, ts * 1000.0)
+            if tag[0] == "D":
+                big = cv2.resize(frame, (960, 720))
+                for _ in range(6):               # status, 'Top 3', 3 words, sentence = what the first version drew
+                    put_text(big, "x", (10, 10), 20, arabic=False)
+            elif tag[0] == "E":
+                render(frame, dummy, False, "status", [("0160", 0.4)] * 3, "x", {}, "en", [], ["a", "b", "c", "d"])
+        cam = grab.meter.fps if grab else None
+        if grab:
+            grab.stop()
+        cap.release()
+        if det:
+            det.close()
+        res[tag] = (meter.fps, cam, nominal, wh, grab.n_dropped if grab else 0)
+        print(f"{tag:26s}: {meter.fps:5.1f} fps processed" + (f" | camera delivers {cam:.1f} fps, dropped {grab.n_dropped}" if grab else "")
+              + f" | driver says {nominal:.0f} fps, {wh[0]}x{wh[1]}", flush=True)
+    return res
+
+
 def parse_args(argv=None):
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("--checkpoint", required=True, help="best.pt of a training run")
+    a.add_argument("--checkpoint", default=None, help="best.pt of a training run (required except for --fps-test)")
     a.add_argument("--names", default=None, help="class_names.json (default: models/class_names.json)")
     a.add_argument("--camera", type=int, default=0)
     a.add_argument("--video", default=None, help="video file instead of the camera")
@@ -275,8 +457,12 @@ def parse_args(argv=None):
     a.add_argument("--dominant-hand", choices=["left", "right"], default="left",
                    help="hand that signs (the dataset signers use mostly the left); right = flip the frame before MediaPipe")
     a.add_argument("--lang", choices=["ar", "en"], default="ar", help="language of the words on the screen")
-    a.add_argument("--min-conf", type=float, default=0.5, help="a word joins the sentence only above this confidence")
+    a.add_argument("--min-conf", type=float, default=0.4, help="a word joins the sentence only above this confidence (default 40%%); slider / + - in the window")
     a.add_argument("--no-display", action="store_true", help="no window (video files / tests)")
+    a.add_argument("--record", default=None, metavar="DIR", help="save every cut sign as an .npz (format of features_v2 + timestamps + real fps)")
+    a.add_argument("--label", default=None, help="class id of the word you are signing (e.g. 0160 = eat): stored in the recordings")
+    a.add_argument("--no-resample", action="store_true", help="do not resample the stream to 30 fps (only to compare)")
+    a.add_argument("--fps-test", type=float, default=0, metavar="SECONDS", help="only measure the camera / processing frame rate, then exit")
     a.add_argument("--calibrate", action="store_true", help="auto mode: start with a 1.5 s calibration of the 'raised' level (hands relaxed); r repeats it")
     d = sl.AutoParams()
     a.add_argument("--raise-level", type=float, default=d.raise_level, help="auto: hand raised when its wrist is < this many shoulder widths below the shoulder line")
@@ -288,10 +474,15 @@ def parse_args(argv=None):
     a.add_argument("--max-frames", type=int, default=d.max_frames)
     a.add_argument("--pre-roll", type=int, default=d.pre_roll)
     args = a.parse_args(argv)
+    if args.fps_test:
+        return args
+    if not args.checkpoint:
+        a.error("--checkpoint is required")
     if args.mode == "whole" and not args.video:
         a.error("--mode whole needs --video")
     return args
 
 
 if __name__ == "__main__":
-    run(parse_args())
+    _args = parse_args()
+    fps_test(_args) if _args.fps_test else run(_args)

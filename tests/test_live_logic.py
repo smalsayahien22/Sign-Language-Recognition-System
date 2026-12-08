@@ -146,3 +146,99 @@ def test_preprocess_arrays_equals_preprocess_sample_and_stack_frames_layout(synt
     assert a.keys() == b.keys()
     for k in a:
         assert np.array_equal(a[k], b[k]), k
+
+
+# ---------------------------------------------------------------- frame rate
+from prepare_data import resample_grid, resample_stream  # noqa: E402
+
+
+def stream(T=20, fps=30.0):
+    t = np.arange(T) / fps
+    P = np.zeros((T, 7, 2), np.float32)
+    P[:, :, 0] = (t * 10)[:, None]                       # x grows linearly with time: easy to check the interpolation
+    Hd = np.zeros((T, 2, 21, 3), np.float32)
+    Hd[:, 0, :, 0] = (t * 10)[:, None]
+    mask = np.zeros((T, 2), bool)
+    mask[:, 0] = True
+    return t, P, Hd, mask
+
+
+def test_resample_of_a_30fps_stream_is_the_identity():
+    # why: the training videos are 30 fps, so a camera that already delivers 30 fps must not be changed
+    t, P, Hd, mask = stream(20, 30.0)
+    P2, Hd2, m2, aux = resample_stream(t, 30.0, P, Hd, mask, np.arange(20))
+    assert len(P2) == 20 and np.allclose(P2, P, atol=1e-5) and np.allclose(Hd2, Hd, atol=1e-5) and (m2 == mask).all()
+    assert (aux == np.arange(20)).all()
+
+
+def test_resample_slow_camera_to_30fps_interpolates_by_timestamps():
+    # why: a 15 fps camera gives half the frames per second of the dataset; the sign would look twice as fast to the model
+    t, P, Hd, mask = stream(10, 15.0)                    # 10 frames over 0.6 s
+    P2, Hd2, m2, _ = resample_stream(t, 30.0, P, Hd, mask, np.arange(10))
+    assert len(P2) == 19                                 # floor(0.6 * 30) + 1
+    assert np.allclose(P2[:, 0, 0], np.arange(19) / 30 * 10, atol=1e-4)    # still linear in time
+    assert m2[:, 0].all() and not m2[:, 1].any()
+
+
+def test_resample_irregular_timestamps_dropped_frames():
+    # why: frames dropped by a slow detection leave gaps; the time axis (not the frame index) must be respected
+    t, P, Hd, mask = stream(10, 30.0)
+    keep = np.array([0, 1, 2, 6, 7, 9])                  # frames 3-5 and 8 were dropped
+    P2, *_ = resample_stream(t[keep], 30.0, P[keep], Hd[keep], mask[keep])
+    assert len(P2) == 10 and np.allclose(P2[:, 0, 0], np.arange(10) / 30 * 10, atol=1e-4)
+
+
+def test_resample_hand_only_where_a_neighbouring_frame_has_it():
+    # why: a hand is interpolated only between two frames that both see it; elsewhere the nearest frame decides
+    t, P, Hd, mask = stream(4, 10.0)                     # 10 fps: 3 new frames between each pair... grid every 1/30 s
+    mask[1, 0] = False                                   # the hand is lost in frame 1
+    Hd[1] = 0
+    _, Hd2, m2 = resample_stream(t, 30.0, P, Hd, mask)
+    # grid index k is at t = k/30 s; frames sit at 0, 0.1, 0.2, 0.3 s -> grid 0 and 9 are exact frames 0 and 3
+    assert m2[0, 0] and m2[9, 0] and not m2[3, 0]        # at 0.1 s (frame 1) the hand is absent
+    assert np.allclose(Hd2[~m2[:, 0], 0], 0)             # absent hands stay exactly zero
+
+
+def test_preprocess_arrays_with_timestamps_gives_the_dataset_frame_rate(synth):
+    # why: a 15 fps recording (every 2nd frame of a 30 fps clip) must come out with about the frame count of the 30 fps clip
+    f = sorted(synth["features"].rglob("*.npz"))[0]
+    z = np.load(f)
+    T = len(z["pose"])
+    idx = np.arange(0, T, 2)
+    ts = idx / 30.0
+    args = (z["pose"][idx], z["hands"][idx], z["hand_found"][idx], z["frame_wh"], z["pose_found"][idx], z["hand_label"][idx])
+    raw = preprocess_arrays(*args)
+    res = preprocess_arrays(*args, timestamps=ts)
+    assert len(raw["pose"]) == len(idx) and len(res["pose"]) == int(np.floor(ts[-1] * 30 + 1e-6)) + 1
+    assert abs(len(res["pose"]) - T) <= 2 and len(res["hands"]) == len(res["hand_mask"]) == len(res["pose"])
+
+
+def test_motion_speed_does_not_depend_on_the_frame_rate():
+    # why: the same hand speed must give the same number at 15 and at 30 fps (thresholds are per 1/30 s)
+    def speed(dt, step):
+        _, st, _ = sl.motion_signal(pose_with(0.3, (0.9, 0.5)), *NO_HANDS, (1000, 1000))
+        _, _, sp = sl.motion_signal(pose_with(0.3, (0.9 - step, 0.5)), *NO_HANDS, (1000, 1000), prev=st, dt=dt)
+        return sp
+    assert speed(1 / 30, 0.01) == pytest.approx(speed(1 / 15, 0.02))
+
+
+def test_hand_motion_tracker_and_fps_meter_and_real_fps_in_stack_frames():
+    # why: the screen shows which hand moves and the real fps; the recording stores the real fps of the sign
+    tr = sl.HandMotionTracker(window=10)
+    assert tr.moving_hand() is None
+    for k in range(12):
+        tr.push(np.array([[0.0, 1.0], [0.05 * k, 1.0]]))     # the right wrist moves
+    assert tr.moving_hand() == "right"
+    m = sl.FpsMeter()
+    for k in range(11):
+        m.add(k / 20.0)
+    assert m.fps == pytest.approx(20.0)
+    fr = dict(pose=np.zeros((7, 4)), hands=np.zeros((2, 21, 3)), score=np.zeros(2), found=np.zeros(2, bool),
+              label=np.full(2, -1), pose_found=False)
+    raw = sl.stack_frames([{**fr, "t": k / 12.5} for k in range(26)], (640, 480))
+    assert float(raw["fps"]) == pytest.approx(12.5) and raw["timestamps"].shape == (26,)
+
+
+def test_sentence_default_threshold_is_40_percent():
+    s = sl.Sentence()
+    assert s.add("0160", 0.41) and not s.add("0161", 0.39)
