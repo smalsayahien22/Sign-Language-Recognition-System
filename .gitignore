@@ -25,3 +25,6 @@ splits/hashes.json
 
 # backups
 *.bak*
+
+# images with faces (meeting material)
+meeting_pack/

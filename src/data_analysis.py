@@ -105,9 +105,10 @@ def pick_distinct_words(S, classes, k=10):
     return [classes[i] for i in chosen]
 
 
-def clustering_figure(X_all, sgn_all, classes, S_cen, lab, both):
+def clustering_figure(X_all, sgn_all, pers_all, classes, S_cen, lab, both):
     """Doctor's request: 10 words, ALL their videos. Panels: before clustering (gray) | after K-Means (k=10, fitted on
-    the 50-d PCA features, the same input t-SNE gets) | true word labels with ARI and NMI of K-Means vs the words."""
+    the 50-d PCA features, the same input t-SNE gets) | true word labels with ARI and NMI of K-Means vs the words |
+    colored by person (is the split of a word into several groups caused by the signer?)."""
     from sklearn.cluster import KMeans
     from sklearn.metrics import adjusted_rand_score, normalized_mutual_info_score
     if len(classes) < 3:
@@ -116,17 +117,34 @@ def clustering_figure(X_all, sgn_all, classes, S_cen, lab, both):
     pick = pick_distinct_words(S_cen, classes)
     k = len(pick)
     sel = np.isin(sgn_all, pick)
-    X, y = X_all[sel], sgn_all[sel]
+    X, y, pe = X_all[sel], sgn_all[sel], pers_all[sel]
     X = X - X.mean(0)
     P = PCA(min(50, X.shape[0] - 1, X.shape[1]), random_state=SEED).fit_transform(X)
     km = KMeans(k, n_init=10, random_state=SEED).fit(P)
     ari, nmi = adjusted_rand_score(y, km.labels_), normalized_mutual_info_score(y, km.labels_)
     Z = TSNE(2, perplexity=min(30, max(2, (len(P) - 1) / 3)), init="pca", random_state=SEED).fit_transform(P)
+    ari_p, nmi_p = adjusted_rand_score(pe, km.labels_), normalized_mutual_info_score(pe, km.labels_)
+    # signer effect inside a word: mean distance (50-d PCA space) between videos of the same word, same person vs different person
+    from scipy.spatial.distance import pdist, squareform
+    D = squareform(pdist(P))
+    prow = []
+    for c in pick:
+        m = np.where(y == c)[0]
+        Dm, pm = D[np.ix_(m, m)], pe[m]
+        same = (pm[:, None] == pm[None, :]) & ~np.eye(len(m), dtype=bool)
+        diff = pm[:, None] != pm[None, :]
+        prow.append(dict(word=f"{c} {both(c)}", videos=len(m), persons=len(set(pm)), same_person_dist=Dm[same].mean(),
+                         other_person_dist=Dm[diff].mean() if diff.any() else np.nan))
+    pdf = pd.DataFrame(prow).round(2)
+    pdf["ratio"] = (pdf.other_person_dist / pdf.same_person_dist).round(2)
+    print(f"\n== signer effect inside each word (distance in PCA space) ==\n{pdf.to_string()}")
+    pdf.to_csv(OUT / "tables" / "clustering_10words_person_effect.csv", index=False, encoding="utf-8-sig")
+    print(f"K-Means vs PERSON: ARI {ari_p:.3f} NMI {nmi_p:.3f} (vs word: ARI {ari:.3f} NMI {nmi:.3f})")
     print(f"\n== clustering: {k} words, {len(y)} videos | ARI {ari:.3f} | NMI {nmi:.3f} ==")
     for c in pick:
         print(f"  {c} {both(c)}: {(y == c).sum()} videos")
     cmap = plt.get_cmap("tab10")
-    fig, axs = plt.subplots(1, 3, figsize=(21, 7.8))
+    fig, axs = plt.subplots(1, 4, figsize=(28, 8.2))
     axs[0].scatter(*Z.T, s=9, c="#9a9a9a", alpha=.7)
     axs[0].set_title("Before clustering (no labels)")
     for j in range(k):
@@ -144,6 +162,14 @@ def clustering_figure(X_all, sgn_all, classes, S_cen, lab, both):
     axs[2].text(0.02, 0.98, f"K-Means vs true words\nARI = {ari:.3f}\nNMI = {nmi:.3f}", transform=axs[2].transAxes,
                 va="top", fontsize=12, bbox=dict(boxstyle="round", fc="white", ec="#444", alpha=.9))
     axs[2].legend(loc="upper center", bbox_to_anchor=(0.5, -0.03), ncol=2, fontsize=9, markerscale=2.2, frameon=False)
+    pcol = {"01": "#1f77b4", "02": "#ff7f0e", "03": "#2ca02c"}
+    for q in PERSONS:
+        m = pe == q
+        axs[3].scatter(*Z[m].T, s=9, color=pcol[q], alpha=.7, label=f"person {q} ({m.sum()} videos)")
+    axs[3].set_title("Colored by person (signer)")
+    axs[3].legend(loc="upper center", bbox_to_anchor=(0.5, -0.03), ncol=1, fontsize=9, markerscale=2.2, frameon=False)
+    axs[3].text(0.02, 0.98, f"K-Means vs person\nARI = {ari_p:.3f}\nNMI = {nmi_p:.3f}", transform=axs[3].transAxes,
+                va="top", fontsize=12, bbox=dict(boxstyle="round", fc="white", ec="#444", alpha=.9))
     for a in axs:
         a.set_xticks([])
         a.set_yticks([])
@@ -156,7 +182,7 @@ def clustering_figure(X_all, sgn_all, classes, S_cen, lab, both):
     ct = pd.crosstab(pd.Series([f"{c} {both(c)}" for c in y], name="word"), pd.Series(km.labels_ + 1, name="cluster"))
     ct.to_csv(OUT / "tables" / "clustering_10words_contingency.csv", encoding="utf-8-sig")
     pd.DataFrame([dict(words=" | ".join(f"{c} {both(c)}" for c in pick), videos=len(y), k=k, ARI=round(ari, 4),
-                       NMI=round(nmi, 4))]).to_csv(OUT / "tables" / "clustering_10words_metrics.csv", index=False, encoding="utf-8-sig")
+                       NMI=round(nmi, 4), ARI_vs_person=round(ari_p, 4), NMI_vs_person=round(nmi_p, 4))]).to_csv(OUT / "tables" / "clustering_10words_metrics.csv", index=False, encoding="utf-8-sig")
 
 
 def main():
@@ -212,7 +238,7 @@ def main():
     tsne_set = set(rng.choice(len(uniq), size=min(TSNE_N, len(uniq)), replace=False).tolist())
     rows, cls_sum, cls_n = [], {}, Counter()
     tsne_X, tsne_meta, missing, failed = [], [], 0, 0
-    all_X, all_sign = [], []                                              # every video (for the clustering figure)
+    all_X, all_sign, all_pers = [], [], []                                              # every video (for the clustering figure)
     for k, it in enumerate(uniq):
         f = feat_path(it["rel"])
         if not f.exists():
@@ -239,6 +265,7 @@ def main():
         cls_n[it["sign"]] += 1
         all_X.append(vec)
         all_sign.append(it["sign"])
+        all_pers.append(it["person"])
         if k in tsne_set:
             tsne_X.append(vec)
             tsne_meta.append((it["person"], it["sign"]))
@@ -326,7 +353,7 @@ def main():
         pd.DataFrame(pair_rows).to_csv(OUT / "tables" / f"top10_similar_pairs_{tag}.csv", index=False, encoding="utf-8-sig")
 
     # ---------------- clustering figure (10 words) ----------------
-    clustering_figure(np.stack(all_X), np.array(all_sign), classes, S_cen, lab, both)
+    clustering_figure(np.stack(all_X), np.array(all_sign), np.array(all_pers), classes, S_cen, lab, both)
 
     # ---------------- t-SNE ----------------
     X = np.stack(tsne_X)
