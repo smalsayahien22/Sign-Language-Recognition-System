@@ -65,6 +65,8 @@ def main():
         if (r.info.status == "FINISHED" and t.get("split_version") == "v2_time_block" and t.get("stage") == "selection"
                 and t.get("purpose") != "reproducibility_check" and "test_top1" in r.data.metrics):
             grp.setdefault((p["model"], p["flip"] == "True"), []).append(r)
+    best_eps = sorted(int(r.data.metrics["best_epoch"]) for r in grp.get(("cnn_transformer", False), []))
+    n_final = int(np.median(best_eps)) if best_eps else "?"
     L += ["", "## Mean ± std over the 3 folds, per setting", "",
           "Finished runs on split `v2_time_block` (reproducibility re-runs and the v1 runs are excluded). Sample std (ddof=1).", "",
           "| Model | Flip | Runs | Top-1 % | Top-5 % | Macro-F1 % |", "|---|---|---|---|---|---|"]
@@ -77,7 +79,8 @@ def main():
     L += ["", "## Notes", "",
           "- **Official performance numbers** are the leave-one-signer-out results above (held-out person never seen in training).",
           "- **The final model has no test number.** It was trained (stage=final, tag all_persons=true) on every unique video of the three persons "
-          "for a fixed number of epochs (the median best epoch of the three cnn_transformer no-flip runs), so there is no held-out set left; "
+          f"for a fixed number of epochs N = {n_final} (the median of the best epochs {best_eps} of the three cnn_transformer no-flip runs; "
+          "in the table its 'Best epoch' is that fixed N), so there is no held-out set left; "
           "evaluating it on any KArSL video would measure training data. Its expected accuracy on a new person is the no-flip "
           "cnn_transformer mean over the 3 folds.",
           "- GRU runs end with process exit code 127: a native crash at interpreter shutdown after all results, artifacts and the model were written "

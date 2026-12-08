@@ -1,6 +1,7 @@
 """Pure logic of live_demo.py (numpy only: no cv2 / mediapipe / torch, so it is unit-tested on generated data).
 
-  wrist_signal()   per-frame "how high is each wrist, how fast does it move", in shoulder widths
+  motion_signal()  per-frame "how high is each wrist, how fast do the hands move", in shoulder widths
+  RestCalibrator   hands relaxed for a moment -> sets the level for "raised"
   AutoSegmenter    starts a sign when a hand is raised AND moving, ends it when both hands are low or the motion stops
   ManualSegmenter  start / end of the sign are given by the user (space bar in the demo)
   stack_frames()   list of per-frame detections -> arrays with the layout of the extracted .npz files (format 2)
@@ -18,41 +19,74 @@ L_SH, R_SH, L_WR, R_WR = 1, 2, 5, 6
 VIS_MIN = 0.5
 
 
-def wrist_signal(pose, wh, prev_wrists=None):
-    """pose (7,4) raw MediaPipe values (x, y, z, visibility), wh = (width, height) of the frame.
-    Returns (drop (2,), wrists (2,2), speed). drop = (wrist y - shoulder-line y) / shoulder width for [left, right]
-    (NaN when the wrist or a shoulder is not visible). wrists = wrist xy in shoulder widths (for the speed).
-    speed = largest wrist displacement since prev_wrists, in shoulder widths per frame (0 when unknown)."""
+def motion_signal(pose, hands, found, wh, prev=None):
+    """Per-frame signal for the automatic segmentation.
+    pose (7,4) raw MediaPipe values (x, y, z, visibility), hands (2,21,3), found (2,) bool, wh = (width, height) of the frame.
+    Returns (drop, state, speed):
+      drop  (2,) = (wrist y - shoulder-line y) / shoulder width for [left, right]; NaN when the wrist or a shoulder is not
+            visible. Small = hand high (image y grows downwards).
+      state = what the next call needs as `prev`.
+      speed = how fast the hands move since `prev`, in shoulder widths per frame: the larger of the wrist displacement and the
+            mean displacement of the 21 hand points (so finger-only signs, where the wrist hardly moves, still count)."""
     px = np.array([wh[0], wh[1]], np.float32)
     P = np.asarray(pose, np.float32)
     xy = P[:, :2] * px
     vis = P[:, 3]
-    nan2 = np.full(2, np.nan, np.float32)
+    nan_state = dict(wr=np.full((2, 2), np.nan, np.float32), hp=np.full((2, 21, 2), np.nan, np.float32))
     if vis[L_SH] < VIS_MIN or vis[R_SH] < VIS_MIN:
-        return nan2, np.full((2, 2), np.nan, np.float32), 0.0
+        return np.full(2, np.nan, np.float32), nan_state, 0.0
     width = float(np.linalg.norm(xy[L_SH] - xy[R_SH]))
     if width < 1e-3:
-        return nan2, np.full((2, 2), np.nan, np.float32), 0.0
+        return np.full(2, np.nan, np.float32), nan_state, 0.0
     centre = (xy[L_SH] + xy[R_SH]) / 2
     wr = (xy[[L_WR, R_WR]] - centre) / width
     ok = vis[[L_WR, R_WR]] >= VIS_MIN
     drop = np.where(ok, wr[:, 1], np.nan).astype(np.float32)
     wr = np.where(ok[:, None], wr, np.nan).astype(np.float32)
+    hp = np.where(np.asarray(found, bool)[:, None, None], np.asarray(hands, np.float32)[:, :, :2] * px / width, np.nan)
+    state = dict(wr=wr, hp=hp.astype(np.float32))
     speed = 0.0
-    if prev_wrists is not None:
-        d = np.linalg.norm(wr - prev_wrists, axis=1)
+    if prev is not None:
+        d = [np.linalg.norm(wr - prev["wr"], axis=1), np.linalg.norm(hp - prev["hp"], axis=2).mean(1)]
+        v = np.concatenate(d)
+        if np.isfinite(v).any():
+            speed = float(np.nanmax(v))
+    return drop, state, speed
+
+
+class RestCalibrator:
+    """Hands relaxed for a moment -> the level for 'raised': a margin above the resting hands.
+    (The dataset signers' resting hand is about 1.0 shoulder widths below the shoulder line, signing hands about 0.2.)
+    start(); then push(drop) every frame; push() returns the new raise level when n_frames frames were collected."""
+
+    def __init__(self, n_frames=45, margin=0.4):
+        self.n, self.margin = n_frames, margin
+        self.running = False
+        self.vals = []
+
+    def start(self):
+        self.running, self.vals = True, []
+
+    def push(self, drop):
+        if not self.running:
+            return None
+        d = np.asarray(drop, np.float32)
         if np.isfinite(d).any():
-            speed = float(np.nanmax(d))
-    return drop, wr, speed
+            self.vals.append(float(np.nanmin(d)))              # the higher of the two hands
+        if len(self.vals) >= self.n:
+            self.running = False
+            return float(np.median(self.vals)) - self.margin
+        return None
 
 
 @dataclass
 class AutoParams:
-    raise_level: float = 1.6   # a hand is "raised" when its wrist is less than this many shoulder widths below the shoulder line
-    move_thr: float = 0.02     # shoulder widths per frame; below this a hand counts as still
+    raise_level: float = 0.7   # a hand is "raised" when its wrist is less than this many shoulder widths below the shoulder line
+                               # (resting hands of the dataset signers: ~1.0; signing hands: ~0.2; press r in the demo to calibrate)
+    move_thr: float = 0.01     # shoulder widths per frame; below this the hands count as still (rest jitter is ~0.005)
     start_frames: int = 3      # consecutive frames "raised and moving" to start a sign
     end_frames: int = 6        # consecutive frames with both hands low to end it
-    still_frames: int = 12     # consecutive frames without motion to end it
+    still_frames: int = 20     # consecutive frames without motion to end it (0.7 s at 30 fps: pauses inside a sign are allowed)
     min_frames: int = 8        # shorter segments are discarded (noise)
     max_frames: int = 150      # a sign is cut here at the latest
     pre_roll: int = 4          # frames kept from before the start

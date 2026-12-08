@@ -34,3 +34,24 @@ By mistake, the cnn_transformer + flip runs were executed a second time with ide
 | holdout_01 | `f9d89a64440c49e6b14200a89406dd2f` | `34a46e578e3f4d9092d716819971a8d3` | 78.74 | 78.74 | 54 | 54 |
 | holdout_02 | `01c8ef453ed0448e8c1b9bd9146953cb` | `52dbb01a873344369764f591ab211d90` | 64.22 | 64.22 | 23 | 23 |
 | holdout_03 | `c1d615f11acd455493ba6f8662e30b8a` | `e2375d518cef4006a373314470a03387` | 72.45 | 72.45 | 12 | 12 |
+
+## Without flip (the default from now on): cnn_transformer vs gru
+
+Same split (v2_time_block), same settings (max 100 epochs, early stopping on val top-1, seed 0), `--no-flip`. Test = held-out signer. Full per-run list with all run IDs: `experiments_log.md`.
+
+| Model | Held-out signer | Best epoch | Test top-1 | Test top-5 | Test macro-F1 | MLflow run ID |
+|---|---|---|---|---|---|---|
+| cnn_transformer | 01 | 16 | 78.7 | 93.0 | 76.8 | `406810290f50479aa362e4a478c6cc47` |
+| cnn_transformer | 02 | 23 | 73.6 | 89.3 | 71.7 | `773b3e6d1fc2490bba9e18b1c2f2a366` |
+| cnn_transformer | 03 | 32 | 77.2 | 93.3 | 69.3 | `313f03f4b67c46a0baed003473b0cb66` |
+| gru | 01 | 25 | 71.9 | 88.9 | 68.4 | `cafa183551114c6193e51cefada9e3e3` |
+| gru | 02 | 24 | 64.3 | 84.1 | 61.2 | `9216211b12954d63aae6f611ecd00d5c` |
+| gru | 03 | 24 | 67.7 | 93.9 | 61.2 | `1c7b034a93a04888aa3e8252b5383b5c` |
+
+| Model (no flip) | Test top-1 | Test top-5 | Test macro-F1 |
+|---|---|---|---|
+| cnn_transformer | 76.5 ± 2.6 | 91.9 ± 2.2 | 72.6 ± 3.8 |
+| gru | 68.0 ± 3.8 | 89.0 ± 4.9 | 63.6 ± 4.1 |
+
+- The cnn_transformer beats the gru in every fold (top-1 difference per fold: +6.7, +9.3, +9.5 points; mean +8.5), a gap larger than the fold-to-fold std of either model (2.6 and 3.8). With flip the gap was only about 3 points, so the cnn_transformer profits more from dropping the flip than the gru does.
+- GRU runs end with exit code 127 (native crash at interpreter shutdown, after everything was written); all 3 MLflow runs are FINISHED with test metrics, artifacts and model.

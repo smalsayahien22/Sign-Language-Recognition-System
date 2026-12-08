@@ -13,7 +13,7 @@ Direction: the frame that goes into MediaPipe / the model is NOT mirrored, like 
 screen is mirrored (comfortable like a mirror). The signers of the dataset move mostly their LEFT hand, so
 --dominant-hand right (default left) flips the frame horizontally BEFORE MediaPipe for a user who signs with the right hand.
 
-Keys: SPACE start/end of a sign (manual mode) | m switch auto/manual | u undo last word | c clear sentence | q or ESC quit
+Keys: SPACE start/end of a sign (manual mode) | m switch auto/manual | r calibrate the 'raised' level (hands relaxed) | u undo last word | c clear sentence | q or ESC quit
 Segmentation (auto): a sign starts when a hand is raised above --raise-level AND moves, and ends when both hands are low
 or the motion stops (all thresholds are options, see --help).
 """
@@ -185,7 +185,10 @@ def run(args):
     fps = (cap.get(cv2.CAP_PROP_FPS) or 30.0) if args.video else 30.0
     wh = (int(cap.get(3)), int(cap.get(4)))
     show = not args.no_display
-    top3, last_msg, prev_wr, n, t0 = [], "", None, 0, time.monotonic()
+    top3, last_msg, prev_sig, n, t0 = [], "", None, 0, time.monotonic()
+    calib = sl.RestCalibrator()
+    if args.calibrate and not args.video:
+        calib.start()
     whole, results = [], []
 
     def classify(seg, why):
@@ -215,15 +218,19 @@ def run(args):
             whole.append(fr)
             seg = None
         else:
-            drop, wr, speed = sl.wrist_signal(fr["pose"], wh, prev_wr) if fr["pose_found"] else (
-                np.full(2, np.nan), np.full((2, 2), np.nan), 0.0)
-            prev_wr = wr
-            seg = (auto if mode == "auto" else manual).push(fr, drop, speed)
+            drop, prev_sig, speed = sl.motion_signal(fr["pose"], fr["hands"], fr["found"], wh, prev_sig)
+            new_level = calib.push(drop)
+            if new_level is not None:
+                params.raise_level = new_level
+                last_msg = f"calibrated: raise level {new_level:.2f} shoulder widths"
+                print(last_msg, flush=True)
+            seg = None if calib.running else (auto if mode == "auto" else manual).push(fr, drop, speed)
         if seg:
             classify(seg, mode)
         if show:
             rec = (auto if mode == "auto" else manual).recording if mode != "whole" else True
-            status = f"mode: {mode}   {'REC' if rec else 'ready'}   {last_msg}"
+            status = (f"CALIBRATING: keep both hands relaxed ({len(calib.vals)}/{calib.n})" if calib.running
+                      else f"mode: {mode}   {'REC' if rec else 'ready'}   {last_msg}")
             cv2.imshow("Sujood - live sign recognition", render(
                 raw, fr, flipped, status, top3, sentence.text(names, args.lang), names, args.lang, sentence.words))
             k = cv2.waitKey(1) & 0xFF
@@ -236,6 +243,8 @@ def run(args):
             elif k == ord("m") and mode in ("auto", "manual"):
                 mode = "manual" if mode == "auto" else "auto"
                 auto.reset(); manual.recording = False
+            elif k == ord("r") and mode in ("auto", "manual"):
+                calib.start(); auto.reset()
             elif k == ord("u"):
                 sentence.undo()
             elif k == ord("c"):
@@ -268,6 +277,7 @@ def parse_args(argv=None):
     a.add_argument("--lang", choices=["ar", "en"], default="ar", help="language of the words on the screen")
     a.add_argument("--min-conf", type=float, default=0.5, help="a word joins the sentence only above this confidence")
     a.add_argument("--no-display", action="store_true", help="no window (video files / tests)")
+    a.add_argument("--calibrate", action="store_true", help="auto mode: start with a 1.5 s calibration of the 'raised' level (hands relaxed); r repeats it")
     d = sl.AutoParams()
     a.add_argument("--raise-level", type=float, default=d.raise_level, help="auto: hand raised when its wrist is < this many shoulder widths below the shoulder line")
     a.add_argument("--move-thr", type=float, default=d.move_thr, help="auto: shoulder widths per frame below which a hand is still")

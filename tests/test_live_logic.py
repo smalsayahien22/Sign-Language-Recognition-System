@@ -6,7 +6,7 @@ import sign_logic as sl
 from prepare_data import preprocess_arrays, preprocess_sample
 
 
-# ---------------------------------------------------------------- wrist signal
+# ---------------------------------------------------------------- motion signal
 def pose_with(shoulder_y=0.3, wrist_y=(0.9, 0.9), vis=0.95, wrist_vis=(0.95, 0.95)):
     P = np.zeros((7, 4), np.float32)
     P[:, 3] = vis
@@ -15,21 +15,45 @@ def pose_with(shoulder_y=0.3, wrist_y=(0.9, 0.9), vis=0.95, wrist_vis=(0.95, 0.9
     return P
 
 
-def test_wrist_signal_measures_height_in_shoulder_widths():
+NO_HANDS = (np.zeros((2, 21, 3), np.float32), np.zeros(2, bool))
+
+
+def test_motion_signal_measures_height_in_shoulder_widths_and_speed():
     # why: the auto segmentation compares hand height with a level in shoulder widths (independent of camera distance)
-    drop, wr, speed = sl.wrist_signal(pose_with(0.3, (0.9, 0.5)), (1000, 1000))
+    drop, st, speed = sl.motion_signal(pose_with(0.3, (0.9, 0.5)), *NO_HANDS, (1000, 1000))
     assert np.allclose(drop, [3.0, 1.0])            # (0.9-0.3)*1000/200 and (0.5-0.3)*1000/200
     assert speed == 0.0
-    _, _, sp = sl.wrist_signal(pose_with(0.3, (0.9 - 0.02, 0.5)), (1000, 1000), prev_wrists=wr)
-    assert sp == pytest.approx(0.1)                 # 20 px / 200 px
+    _, _, sp = sl.motion_signal(pose_with(0.3, (0.9 - 0.02, 0.5)), *NO_HANDS, (1000, 1000), prev=st)
+    assert sp == pytest.approx(0.1)                 # wrist moved 20 px / 200 px
 
 
-def test_wrist_signal_is_nan_when_not_visible():
+def test_motion_signal_counts_finger_motion_when_the_wrist_is_still():
+    # why: signs like "brother" move only the fingers; the wrist alone would make auto segmentation miss them
+    hands = np.zeros((2, 21, 3), np.float32)
+    hands[0, :, :2] = 0.5
+    found = np.array([True, False])
+    _, st, _ = sl.motion_signal(pose_with(), hands, found, (1000, 1000))
+    hands2 = hands.copy()
+    hands2[0, 5:, 0] += 0.01                        # 16 of 21 points move 10 px = 0.05 shoulder widths
+    _, _, sp = sl.motion_signal(pose_with(), hands2, found, (1000, 1000), prev=st)
+    assert sp == pytest.approx(0.05 * 16 / 21, rel=1e-3)
+
+
+def test_motion_signal_is_nan_when_not_visible():
     # why: an unseen wrist must not count as raised or moving
-    drop, _, _ = sl.wrist_signal(pose_with(wrist_vis=(0.1, 0.95)), (1000, 1000))
+    drop, _, _ = sl.motion_signal(pose_with(wrist_vis=(0.1, 0.95)), *NO_HANDS, (1000, 1000))
     assert np.isnan(drop[0]) and np.isfinite(drop[1])
-    drop, _, speed = sl.wrist_signal(pose_with(vis=0.1), (1000, 1000))
+    drop, _, speed = sl.motion_signal(pose_with(vis=0.1), *NO_HANDS, (1000, 1000))
     assert np.isnan(drop).all() and speed == 0.0
+
+
+def test_rest_calibrator_sets_level_above_the_resting_hands():
+    # why: users rest their hands at different heights; the 'raised' level must follow
+    c = sl.RestCalibrator(n_frames=10, margin=0.4)
+    assert c.push([1.0, 1.2]) is None                # not started: ignored
+    c.start()
+    out = [c.push([1.0, 1.2]) for _ in range(10)]
+    assert out[:-1] == [None] * 9 and out[-1] == pytest.approx(0.6) and not c.running
 
 
 # ---------------------------------------------------------------- segmentation

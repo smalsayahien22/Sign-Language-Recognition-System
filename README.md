@@ -26,6 +26,8 @@ src/               الكود
 | `models.py` | `ConvTransformer` (~1.4M parameter) و`GRUBaseline` (~0.54M، للمقارنة) |
 | `train.py` | تدريب وتقييم على fold واحد (top-1/top-5/macro-F1، confusion matrix، دقة لكل شخص)، يحفظ كل تجربة في `outputs/runs/<name>/` |
 | `data_analysis.py` | جداول ورسومات الداتا، clustermap بين الكلاسات، t-SNE. `--lang ar` للعربي، `--smoke` للملفات الجاهزة فقط |
+| `live_demo.py` | عرض مباشر بالكاميرا (أو `--video`): نفس استخراج MediaPipe ونفس التجهيز، تقطيع الإشارة (تلقائي/يدوي)، أعلى 3 كلمات، وجملة. يشتغل بـ **بايثون النظام** |
+| `sign_logic.py` | منطق العرض المباشر بدون cv2/torch (تقطيع الإشارة، المعايرة، تكوين الجملة) ليُختبر على داتا مولّدة |
 
 ## ترتيب التشغيل
 1. `python src/run_extraction.py --workers 3`  -> `features_v2/` (حوالي 6 ساعات)
@@ -41,6 +43,17 @@ src/               الكود
 | `train.py` | **`.venv_gpu`** (torch 2.14.1+cu126، الكرت MX330). بايثون النظام فيه torch للمعالج فقط |
 
 تشغيل بـ `.venv_gpu`: `.venv_gpu\Scripts\python.exe src\train.py ...`
+
+## العرض المباشر (live_demo.py)
+المودل النهائي للتطبيق: `cnn_transformer` بدون flip، مدرَّب على **كل** الفيديوهات الفريدة للأشخاص الثلاثة (23 epoch = وسيط أفضل epoch بالـ 3 folds). **ما إله رقم test** لأنه ما بقي شخص خارج التدريب؛ أرقام الأداء الرسمية هي من الـ 3 folds (`docs/evidence/experiments_log.md`).
+```
+python src/live_demo.py --checkpoint outputs/runs/final_all_persons_cnn_transformer_noflip_n23/best.pt --calibrate
+python src/live_demo.py --checkpoint <best.pt> --mode manual            # SPACE = بداية/نهاية الإشارة
+python src/live_demo.py --checkpoint <best.pt> --dominant-hand right    # لمن يأشّر بإيده اليمنى (يقلب الفريم قبل MediaPipe)
+python src/live_demo.py --checkpoint <best.pt> --video clip.mp4 --mode whole --no-display
+```
+أسماء الكلمات: `models/class_names.json` (من `scripts/export_class_names.py`). المفاتيح: SPACE، m (تبديل تلقائي/يدوي)، r (معايرة مستوى "اليد مرفوعة")، u (تراجع)، c (مسح)، q/ESC.
+الفريم يدخل المودل **بدون عكس** مثل الداتا (الأشخاص يحرّكون يدهم اليسرى غالباً)؛ العرض على الشاشة معكوس كمرآة فقط.
 
 ## MLflow (متطلب GP2)
 كل تشغيل لـ `train.py` يُسجَّل في MLflow: experiment باسم `sujood-ksl`، والـ metadata في `mlflow.db` والـ artifacts في `mlruns/` (كلاهما خارج git).
