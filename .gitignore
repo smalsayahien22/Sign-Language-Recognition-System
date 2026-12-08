@@ -28,3 +28,6 @@ splits/hashes.json
 
 # images with faces (meeting material)
 meeting_pack/
+
+# game: local player progress
+game_data/

@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>إشارتي</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>إشارتي</h1>
+  <div class="stats">
+    <span>النقاط الكلية: <b id="total">0</b></span>
+    <span id="conn" class="off">غير متصل</span>
+  </div>
+</header>
+
+<main>
+  <!-- شاشة العوالم -->
+  <section id="screen-worlds">
+    <h2>اختر العالم</h2>
+    <div id="worlds"></div>
+  </section>
+
+  <!-- شاشة اللعب -->
+  <section id="screen-play" hidden>
+    <div class="topbar">
+      <button id="back" class="small">رجوع للعوالم</button>
+      <span id="world-name"></span>
+      <span>التقدم: <b id="progress">0/0</b></span>
+      <span>نقاط الجولة: <b id="points">0</b></span>
+      <span id="hearts" aria-label="القلوب"></span>
+    </div>
+
+    <div class="word-box">
+      <div class="label">قلّد إشارة الكلمة:</div>
+      <div id="word" class="word">—</div>
+      <div id="word-en" class="word-en"></div>
+      <div id="challenge" class="challenge" hidden>تحدّي ×2</div>
+    </div>
+
+    <div class="cam-box">
+      <img id="cam" alt="الكاميرا" width="480">
+      <div id="timer" class="timer"></div>
+      <div id="phase" class="phase"></div>
+    </div>
+    <div id="diag" class="diag"></div>
+
+    <button id="start" class="big">ابدأ</button>
+
+    <div id="result" class="result" hidden>
+      <div id="stars" class="stars"></div>
+      <div id="result-text"></div>
+      <div id="result-detail" class="detail"></div>
+    </div>
+
+    <div id="end" class="end" hidden>
+      <div id="end-text"></div>
+      <button id="again" class="big">جولة جديدة</button>
+    </div>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

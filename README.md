@@ -56,6 +56,21 @@ python src/live_demo.py --checkpoint <best.pt> --video clip.mp4 --mode whole --n
 أسماء الكلمات: `models/class_names.json` (من `scripts/export_class_names.py`). المفاتيح: SPACE، m (تبديل تلقائي/يدوي)، r (معايرة مستوى "اليد مرفوعة")، u (تراجع)، c (مسح)، q/ESC.
 الفريم يدخل المودل **بدون عكس** مثل الداتا (الأشخاص يحرّكون يدهم اليسرى غالباً)؛ العرض على الشاشة معكوس كمرآة فقط.
 
+## لعبة "إشارتي" (src/game/) — المرحلة الأولى
+لعبة تعليمية: كلمة، واللاعب يقلّد إشارتها قدام الكاميرا، والمودل النهائي يقيّمه. 3 قلوب، عدّاد (استعد 2 ثانية ثم تسجيل 5 ثواني)، نجوم ونقاط، و7 عوالم حسب الفئات.
+- `src/game/logic.py`: منطق اللعبة بدون واجهة (العوالم، ترتيب الكلمات، التقييم، حالة الجولة، حفظ التقدّم بـ `game_data/progress.json`). كل الحدود بـ `src/game/game_config.json`.
+- `src/game/server.py`: المحرّك + FastAPI (WebSocket `/ws`). يستورد الكاميرا والتجهيز وإعادة القياس لـ 30 fps من `live_demo.py` (بدون نسخ).
+- `src/game/web/`: صفحة اللعب (عربي RTL). `src/game/app.py`: نافذة سطح مكتب (pywebview) أو المتصفح.
+- ترتيب الكلمات: `docs/game_word_order.md` (من دقة تجارب noflip الثلاث؛ تحدّي = أقل من 50% بـ fold أو أكثر).
+```
+pip install -r requirements-game.txt
+run_game.bat                      # نافذة سطح مكتب
+run_game.bat --browser            # بالمتصفح للتجربة
+run_game.bat --video clip.mp4     # فيديو بدل الكاميرا (للفحص)
+python scripts/game_selftest.py   # فحص الدورة كاملة بدون كاميرا
+```
+التقييم: 3 نجوم إذا الكلمة أول توقع واحتمالها ≥ 50%، نجمتين إذا أول توقع، نجمة إذا ضمن أعلى 3، وغير هيك فشل (يخسر قلب). الإشارة تُقصّ من التسجيل بالتقطيع التلقائي (أطول مقطع) وإلا يُستخدم التسجيل كله.
+
 ## MLflow (متطلب GP2)
 كل تشغيل لـ `train.py` يُسجَّل في MLflow: experiment باسم `sujood-ksl`، والـ metadata في `mlflow.db` والـ artifacts في `mlruns/` (كلاهما خارج git).
 يُسجَّل: كل الإعدادات + git commit، وmetrics لكل epoch، ونتائج الـ test (top-1/top-5/macro-F1 ودقة كل شخص)،

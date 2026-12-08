@@ -1,0 +1,30 @@
+body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; margin: 0; background: #f4f6f8; color: #222; }
+header { display: flex; justify-content: space-between; align-items: center; padding: 8px 20px; background: #2b6cb0; color: #fff; }
+h1 { margin: 0; font-size: 24px; }
+.stats span { margin-inline-start: 16px; }
+#conn.off { color: #fed7d7; } #conn.on { color: #c6f6d5; }
+main { max-width: 760px; margin: 0 auto; padding: 16px; text-align: center; }
+#worlds { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.world { background: #fff; border-radius: 8px; padding: 14px; border: 2px solid #cbd5e0; cursor: pointer; }
+.world.locked { opacity: .5; cursor: not-allowed; }
+.world .name { font-size: 20px; font-weight: bold; }
+.world .meta { font-size: 13px; color: #555; margin-top: 4px; }
+.topbar { display: flex; gap: 14px; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+#hearts { font-size: 26px; color: #e53e3e; letter-spacing: 3px; }
+.word-box { background: #fff; border-radius: 8px; padding: 10px; margin: 8px 0; }
+.word { font-size: 56px; font-weight: bold; }
+.word-en { color: #666; }
+.challenge { display: inline-block; background: #d69e2e; color: #fff; border-radius: 12px; padding: 1px 10px; font-size: 14px; }
+.cam-box { position: relative; display: inline-block; background: #000; min-width: 480px; min-height: 360px; }
+.cam-box img { display: block; background: #000; }
+.timer { position: absolute; top: 8px; right: 8px; font-size: 64px; font-weight: bold; color: #fff; text-shadow: 0 0 6px #000; }
+.phase { position: absolute; bottom: 8px; left: 0; right: 0; color: #fff; font-size: 22px; text-shadow: 0 0 6px #000; }
+.diag { font-size: 12px; color: #777; margin-top: 4px; min-height: 16px; }
+button { font-family: inherit; cursor: pointer; }
+button.big { font-size: 24px; padding: 8px 40px; margin: 10px; background: #38a169; color: #fff; border: 0; border-radius: 8px; }
+button.big:disabled { background: #a0aec0; cursor: not-allowed; }
+button.small { padding: 4px 10px; }
+.result, .end { background: #fff; border-radius: 8px; padding: 10px; margin-top: 10px; }
+.stars { font-size: 48px; color: #d69e2e; }
+.detail { color: #555; font-size: 14px; margin-top: 4px; }
+.ok { color: #276749; font-weight: bold; font-size: 22px; } .bad { color: #c53030; font-weight: bold; font-size: 22px; }

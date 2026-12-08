@@ -1,0 +1,5 @@
+# إشارتي (src/game): extra packages for the system Python (the one with mediapipe, opencv and torch)
+fastapi
+uvicorn
+websockets
+pywebview
