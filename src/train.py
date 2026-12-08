@@ -45,6 +45,10 @@ def parse_args(argv=None):
     a = argparse.ArgumentParser()
     a.add_argument("--fold", required=True, choices=["holdout_01", "holdout_02", "holdout_03", "official_dedup"])
     a.add_argument("--model", default="cnn_transformer", choices=["cnn_transformer", "gru"])
+    a.add_argument("--all-data", action="store_true",
+                   help="with --final-fit: train on ALL videos of the fold (train+val+test; --fold official_dedup = every unique "
+                        "video of the 3 persons). There is NO test set, so no test metrics: the official numbers come from the "
+                        "leave-one-signer-out folds. MLflow tag all_persons=true")
     a.add_argument("--flip", action=argparse.BooleanOptionalAction, default=False,
                    help="horizontal-flip augmentation (default OFF: it turns left/right signs into each other, see docs/evidence/flip_vs_noflip.md)")
     a.add_argument("--epochs", type=int, default=60)
@@ -146,11 +150,18 @@ def merge_val(parts):
     return parts
 
 
+def use_all_data(parts):
+    """--all-data: train+val+test become one training set."""
+    return {"train": parts["train"] + parts.get("val", []) + parts["test"]}
+
+
 def make_data(args):
     if args.limit:
         parts, classes = smoke_split(args)
         if args.final_fit:
             parts = merge_val(parts)
+        if args.all_data:
+            parts = use_all_data(parts)
         p_flip = 0.5 if args.flip else 0.0
         return {k: KeypointDataset(v, classes, train=(k == "train"), seed=args.seed, p_flip=p_flip,
                                 features_dir=args.features) for k, v in parts.items()}, classes
@@ -162,6 +173,8 @@ def make_data(args):
         parts["train"], parts["val"] = carve_val(parts["train"], args.val_from_train, args.seed)
     if args.final_fit:
         parts = merge_val(parts)
+    if args.all_data:
+        parts = use_all_data(parts)
     p_flip = 0.5 if args.flip else 0.0
     ds = {k: KeypointDataset(v, classes, train=(k == "train"), seed=args.seed, p_flip=p_flip, features_dir=args.features)
           for k, v in parts.items()}
@@ -192,6 +205,8 @@ def main(argv=None):
                  "run `git status`, commit, then train again. (Smoke runs with --limit / --tag-smoke are exempt.)")
     if (args.limit or args.tag_smoke) and args.experiment == "sujood-ksl":
         args.experiment = "sujood-smoke"   # smoke runs never pollute the real experiment
+    if args.all_data and not args.final_fit:
+        sys.exit("ERROR: --all-data needs --final-fit N (there is no validation set to choose the epoch count)")
     if args.final_fit:
         args.epochs = args.final_fit
     seed_all(args.seed)
@@ -216,6 +231,7 @@ def main(argv=None):
     with mlflow.start_run(run_name=name) as run:
         mlflow.set_tag("smoke_test", str(bool(args.limit or args.tag_smoke)))
         mlflow.set_tag("stage", "final" if args.final_fit else "selection")
+        mlflow.set_tag("all_persons", str(bool(args.all_data)).lower())
         mlflow.set_tag("split_version", "smoke" if args.limit else split_version(args.splits))
         mlflow.set_tag("git_dirty", str(dirty).lower())
         _train(args, device, amp, name, out, log, run)
@@ -260,8 +276,8 @@ def _train(args, device, amp, name, out, log, run):
 
     final = args.final_fit > 0
     if final:
-        log(f"FINAL FIT: train+val together ({len(ds['train'])} videos), exactly {args.epochs} epochs, "
-            "no early stopping; the last epoch is evaluated on test")
+        log(f"FINAL FIT: {'ALL videos' if args.all_data else 'train+val together'} ({len(ds['train'])} videos), exactly {args.epochs} epochs, "
+            "no early stopping; " + ("there is no test set" if args.all_data else "the last epoch is evaluated on test"))
     sign = -1 if args.monitor == "val_loss" else 1
     best, best_ep, bad = -1e9, -1, 0
     with open(out / "log.csv", "w", newline="") as fcsv:
@@ -308,6 +324,20 @@ def _train(args, device, amp, name, out, log, run):
                 if bad >= args.patience:
                     log(f"early stopping at epoch {ep} (best epoch {best_ep}, {args.monitor})")
                     break
+
+    if args.all_data:     # every video was used for training: there is no held-out set and no test metric
+        log("ALL-DATA FINAL FIT finished: no test set, no test metrics (official numbers = leave-one-signer-out folds)")
+        for f in ("config.json", "log.csv", "train.log"):
+            mlflow.log_artifact(str(out / f))
+        ck = torch.load(out / "best.pt", map_location=device)
+        mlflow.log_metrics({"final_epoch": ck["epoch"]})
+        mlflow.pytorch.log_model(model.cpu(), artifact_path="model", serialization_format="pickle",
+                                 code_paths=[str(ROOT / "src" / "models.py")])
+        rid = run.info.run_id
+        (out / "mlflow_run_id.txt").write_text(rid + "\n", encoding="utf-8")
+        log(f"MLflow run ID: {rid}")
+        print(rid)
+        return
 
     # ---- test with the best (by val) checkpoint ----
     ck = torch.load(out / "best.pt", map_location=device)

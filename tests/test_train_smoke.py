@@ -87,3 +87,20 @@ def test_flip_is_off_by_default_and_can_be_enabled():
     assert train.parse_args(["--fold", "holdout_01"]).flip is False
     assert train.parse_args(["--fold", "holdout_01", "--flip"]).flip is True
     assert train.parse_args(["--fold", "holdout_01", "--no-flip"]).flip is False
+
+
+def test_all_data_final_fit_trains_on_everything_and_has_no_test(synth, tmp_path):
+    # why: the application model uses every video of every person; it must not report a test number (nothing is held out)
+    # and must be tagged so that it can never be mistaken for a measured result
+    import mlflow
+    base = ["--fold", "holdout_03", "--limit", "60", "--batch-size", "8", "--no-amp", "--d-model", "32", "--layers", "1",
+            "--features", str(synth["features"]), "--runs-dir", str(tmp_path / "runs"), "--mlflow-dir", str(tmp_path / "ml")]
+    train.main(base + ["--final-fit", "2", "--all-data", "--name", "all"])
+    cfg = json.loads((tmp_path / "runs" / "all" / "config.json").read_text())
+    assert cfg["sizes"] == {"train": 60}
+    assert (tmp_path / "runs" / "all" / "best.pt").exists() and not (tmp_path / "runs" / "all" / "test_metrics.json").exists()
+    mlflow.set_tracking_uri("sqlite:///" + (tmp_path / "ml" / "mlflow.db").as_posix())
+    r = mlflow.search_runs(experiment_names=["sujood-smoke"], output_format="list")[0]
+    assert r.data.tags["stage"] == "final" and r.data.tags["all_persons"] == "true" and "test_top1" not in r.data.metrics
+    with pytest.raises(SystemExit):
+        train.main(base + ["--all-data", "--name", "bad"])        # no --final-fit: refused

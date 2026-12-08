@@ -1,0 +1,178 @@
+"""Pure logic of live_demo.py (numpy only: no cv2 / mediapipe / torch, so it is unit-tested on generated data).
+
+  wrist_signal()   per-frame "how high is each wrist, how fast does it move", in shoulder widths
+  AutoSegmenter    starts a sign when a hand is raised AND moving, ends it when both hands are low or the motion stops
+  ManualSegmenter  start / end of the sign are given by the user (space bar in the demo)
+  stack_frames()   list of per-frame detections -> arrays with the layout of the extracted .npz files (format 2)
+  Sentence         the sentence under the camera: add a word only above a confidence threshold, undo, clear
+
+Coordinates: image y grows downwards, so a RAISED hand has a SMALL "drop" (wrist y minus shoulder-line y, divided by the shoulder width).
+"""
+from collections import deque
+from dataclasses import dataclass
+
+import numpy as np
+
+# index inside the 7 saved pose points (same as prepare_data): 0 nose, 1/2 shoulders, 3/4 elbows, 5/6 wrists
+L_SH, R_SH, L_WR, R_WR = 1, 2, 5, 6
+VIS_MIN = 0.5
+
+
+def wrist_signal(pose, wh, prev_wrists=None):
+    """pose (7,4) raw MediaPipe values (x, y, z, visibility), wh = (width, height) of the frame.
+    Returns (drop (2,), wrists (2,2), speed). drop = (wrist y - shoulder-line y) / shoulder width for [left, right]
+    (NaN when the wrist or a shoulder is not visible). wrists = wrist xy in shoulder widths (for the speed).
+    speed = largest wrist displacement since prev_wrists, in shoulder widths per frame (0 when unknown)."""
+    px = np.array([wh[0], wh[1]], np.float32)
+    P = np.asarray(pose, np.float32)
+    xy = P[:, :2] * px
+    vis = P[:, 3]
+    nan2 = np.full(2, np.nan, np.float32)
+    if vis[L_SH] < VIS_MIN or vis[R_SH] < VIS_MIN:
+        return nan2, np.full((2, 2), np.nan, np.float32), 0.0
+    width = float(np.linalg.norm(xy[L_SH] - xy[R_SH]))
+    if width < 1e-3:
+        return nan2, np.full((2, 2), np.nan, np.float32), 0.0
+    centre = (xy[L_SH] + xy[R_SH]) / 2
+    wr = (xy[[L_WR, R_WR]] - centre) / width
+    ok = vis[[L_WR, R_WR]] >= VIS_MIN
+    drop = np.where(ok, wr[:, 1], np.nan).astype(np.float32)
+    wr = np.where(ok[:, None], wr, np.nan).astype(np.float32)
+    speed = 0.0
+    if prev_wrists is not None:
+        d = np.linalg.norm(wr - prev_wrists, axis=1)
+        if np.isfinite(d).any():
+            speed = float(np.nanmax(d))
+    return drop, wr, speed
+
+
+@dataclass
+class AutoParams:
+    raise_level: float = 1.6   # a hand is "raised" when its wrist is less than this many shoulder widths below the shoulder line
+    move_thr: float = 0.02     # shoulder widths per frame; below this a hand counts as still
+    start_frames: int = 3      # consecutive frames "raised and moving" to start a sign
+    end_frames: int = 6        # consecutive frames with both hands low to end it
+    still_frames: int = 12     # consecutive frames without motion to end it
+    min_frames: int = 8        # shorter segments are discarded (noise)
+    max_frames: int = 150      # a sign is cut here at the latest
+    pre_roll: int = 4          # frames kept from before the start
+
+
+class AutoSegmenter:
+    """push(frame, drop, speed) -> a finished segment (list of frames) or None. `frame` is any object (kept as is)."""
+
+    def __init__(self, p=None):
+        self.p = p or AutoParams()
+        self.reset()
+
+    def reset(self):
+        self.recording = False
+        self._pre = deque(maxlen=self.p.pre_roll)
+        self._seg = []
+        self._run_start = 0
+        self._run_low = 0
+        self._run_still = 0
+
+    def toggle(self):                       # same interface as ManualSegmenter; automatic mode ignores it
+        return None
+
+    def flush(self):
+        """End of a video file: the sign that is still being recorded is finished."""
+        seg = self._seg if self.recording else []
+        self.reset()
+        return seg if len(seg) >= self.p.min_frames else None
+
+    def push(self, frame, drop, speed):
+        p = self.p
+        drop = np.asarray(drop, np.float32)
+        raised = bool(np.any(np.isfinite(drop) & (drop < p.raise_level)))
+        moving = speed > p.move_thr
+        if not self.recording:
+            self._run_start = self._run_start + 1 if (raised and moving) else 0
+            if self._run_start >= p.start_frames:
+                self._seg = list(self._pre) + [frame]
+                self.recording = True
+                self._run_low = self._run_still = 0
+            else:
+                self._pre.append(frame)
+            return None
+        self._seg.append(frame)
+        self._run_low = 0 if raised else self._run_low + 1
+        self._run_still = 0 if moving else self._run_still + 1
+        end = None
+        if self._run_low >= p.end_frames:
+            end = self._run_low
+        elif self._run_still >= p.still_frames:
+            end = self._run_still
+        elif len(self._seg) >= p.max_frames:
+            end = 0
+        if end is None:
+            return None
+        keep = max(0, len(self._seg) - max(0, end - 2))     # drop the idle tail, keep 2 frames of it
+        seg = self._seg[:keep]
+        self.reset()
+        return seg if len(seg) >= p.min_frames else None
+
+
+class ManualSegmenter:
+    """The user marks the start and the end of the sign (space bar). toggle() starts/stops; push() collects frames."""
+
+    def __init__(self, min_frames=8, max_frames=300):
+        self.min_frames, self.max_frames = min_frames, max_frames
+        self.recording = False
+        self._seg = []
+
+    def toggle(self):
+        if not self.recording:
+            self.recording, self._seg = True, []
+            return None
+        self.recording = False
+        seg, self._seg = self._seg, []
+        return seg if len(seg) >= self.min_frames else None
+
+    def flush(self):
+        return self.toggle() if self.recording else None
+
+    def push(self, frame, drop=None, speed=None):
+        if self.recording:
+            self._seg.append(frame)
+            if len(self._seg) >= self.max_frames:
+                return self.toggle()
+        return None
+
+
+def stack_frames(frames, wh, fps=30.0):
+    """frames: list of dicts with pose (7,4), hands (2,21,3), score (2,), found (2,), label (2,), pose_found (bool).
+    Returns the same arrays extract_keypoints.extract() writes into the .npz files (format 2)."""
+    return dict(pose=np.stack([f["pose"] for f in frames]).astype(np.float32),
+                hands=np.stack([f["hands"] for f in frames]).astype(np.float32),
+                hand_score=np.stack([f["score"] for f in frames]).astype(np.float32),
+                hand_found=np.stack([f["found"] for f in frames]).astype(bool),
+                hand_label=np.stack([f["label"] for f in frames]).astype(np.int8),
+                pose_found=np.array([f["pose_found"] for f in frames], bool),
+                frame_wh=np.array(wh), fps=np.float32(fps))
+
+
+class Sentence:
+    """Words under the camera. A word is added only when its confidence >= min_conf."""
+
+    def __init__(self, min_conf=0.5):
+        self.min_conf = min_conf
+        self.words = []                     # list of (class_id, confidence)
+
+    def add(self, class_id, conf):
+        if conf < self.min_conf:
+            return False
+        self.words.append((class_id, float(conf)))
+        return True
+
+    def undo(self):
+        return self.words.pop() if self.words else None
+
+    def clear(self):
+        self.words = []
+
+    def text(self, names, lang="ar"):
+        """names: {class_id: (arabic, english)}"""
+        k = 0 if lang == "ar" else 1
+        return " ".join(str(names.get(c, (c, c))[k]) for c, _ in self.words)

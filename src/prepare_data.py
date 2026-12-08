@@ -118,12 +118,19 @@ def assign_hands(Hd, found, lab, P, vis):
 
 
 def preprocess_sample(npz_path):
-    """Deterministic preprocessing. Returns None if shoulders are never reliably detected."""
+    """Deterministic preprocessing of one extracted .npz. Returns None if shoulders are never reliably detected."""
     z = np.load(npz_path)
-    W, H = [float(v) for v in z["frame_wh"]]
-    pose = z["pose"].astype(np.float32)          # (T,7,4) x,y,z,vis
-    hands = z["hands"].astype(np.float32)        # (T,2,21,3)
-    found = z["hand_found"].astype(bool)         # (T,2)
+    return preprocess_arrays(z["pose"], z["hands"], z["hand_found"], z["frame_wh"], z["pose_found"],
+                             z["hand_label"] if "hand_label" in z.files else None)
+
+
+def preprocess_arrays(pose, hands, found, frame_wh, pose_found, hand_label=None):
+    """The same preprocessing from the arrays themselves (what extract_keypoints writes into the .npz; also used by
+    live_demo.py on frames from the camera). Returns None if shoulders are never reliably detected."""
+    W, H = [float(v) for v in frame_wh]
+    pose = np.array(pose, np.float32)            # (T,7,4) x,y,z,vis
+    hands = np.array(hands, np.float32)          # (T,2,21,3)
+    found = np.array(found, bool)                # (T,2)
     T = len(pose)
 
     px = np.array([W, H, W], np.float32)         # image-space -> pixel-like units
@@ -131,7 +138,7 @@ def preprocess_sample(npz_path):
     Hd = hands * px
 
     # 2) center & scale from shoulders, with nearest-frame fallback
-    sh_ok = (z["pose_found"].astype(bool)
+    sh_ok = (np.asarray(pose_found).astype(bool)
              & (pose[:, L_SH, 3] > SHOULDER_VIS_MIN) & (pose[:, R_SH, 3] > SHOULDER_VIS_MIN))
     center = (P[:, L_SH] + P[:, R_SH]) / 2       # (T,2)
     width = np.linalg.norm(P[:, L_SH] - P[:, R_SH], axis=1)
@@ -145,8 +152,8 @@ def preprocess_sample(npz_path):
     Hd[..., 2] = Hd[..., 2] / width[:, None, None]           # z: scale only, no centering
 
     # 2b) format 2: assign detected hands to left/right by nearest pose wrist
-    if "hand_label" in z.files:
-        Hd, found, reassigned = assign_hands(Hd, found, z["hand_label"], P, pose[..., 3])
+    if hand_label is not None:
+        Hd, found, reassigned = assign_hands(Hd, found, hand_label, P, pose[..., 3])
     else:                                                    # format 1: slots already Left/Right (MediaPipe label)
         reassigned = np.zeros((T, 2), bool)
 

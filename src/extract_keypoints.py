@@ -51,6 +51,33 @@ def make_landmarkers(hand_cfg=None):
     return hand, pose
 
 
+def detect_frame(hand_lm, pose_lm, bgr, ts_ms):
+    """Detect pose + hands in ONE BGR frame (VIDEO running mode, ts_ms must increase). Returns the per-frame arrays that
+    extract() stacks: pose (7,4), hands (2,21,3), score (2,), found (2,), label (2,), pose_found (bool).
+    Also used by live_demo.py, so the live pipeline has exactly the extraction of the dataset."""
+    img = mp.Image(image_format=mp.ImageFormat.SRGB,
+                   data=cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+    pr = pose_lm.detect_for_video(img, ts_ms)
+    hr = hand_lm.detect_for_video(img, ts_ms)
+
+    p = np.zeros((len(POSE_IDS), 4), np.float32)
+    if pr.pose_landmarks:
+        lms = pr.pose_landmarks[0]
+        p = np.array([[lms[k].x, lms[k].y, lms[k].z, lms[k].visibility]
+                      for k in POSE_IDS], np.float32)
+
+    hh = np.zeros((2, 21, 3), np.float32)
+    sc = np.zeros(2, np.float32)
+    fd = np.zeros(2, bool)
+    lb = np.full(2, -1, np.int8)
+    for k, (lms, cls) in enumerate(zip(hr.hand_landmarks[:2], hr.handedness[:2])):  # detection order
+        hh[k] = [[l.x, l.y, l.z] for l in lms]
+        sc[k] = cls[0].score
+        lb[k] = SLOT[cls[0].category_name]
+        fd[k] = True
+    return p, hh, sc, fd, lb, bool(pr.pose_landmarks)
+
+
 def extract(video_path, size=None, hand_cfg=None):
     """size=(w, h) resizes each frame before detection; landmarks stay normalized (0-1)."""
     hand_lm, pose_lm = make_landmarkers(hand_cfg)
@@ -78,28 +105,8 @@ def extract(video_path, size=None, hand_cfg=None):
             break
         if size is not None:
             bgr = cv2.resize(bgr, size, interpolation=cv2.INTER_AREA)
-        img = mp.Image(image_format=mp.ImageFormat.SRGB,
-                       data=cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
-        ts = int(i * 1000 / fps)
-        pr = pose_lm.detect_for_video(img, ts)
-        hr = hand_lm.detect_for_video(img, ts)
-
-        p = np.zeros((len(POSE_IDS), 4), np.float32)
-        if pr.pose_landmarks:
-            lms = pr.pose_landmarks[0]
-            p = np.array([[lms[k].x, lms[k].y, lms[k].z, lms[k].visibility]
-                          for k in POSE_IDS], np.float32)
-        pfound.append(bool(pr.pose_landmarks))
-
-        hh = np.zeros((2, 21, 3), np.float32)
-        sc = np.zeros(2, np.float32)
-        fd = np.zeros(2, bool)
-        lb = np.full(2, -1, np.int8)
-        for k, (lms, cls) in enumerate(zip(hr.hand_landmarks[:2], hr.handedness[:2])):  # detection order
-            hh[k] = [[l.x, l.y, l.z] for l in lms]
-            sc[k] = cls[0].score
-            lb[k] = SLOT[cls[0].category_name]
-            fd[k] = True
+        p, hh, sc, fd, lb, pf = detect_frame(hand_lm, pose_lm, bgr, int(i * 1000 / fps))
+        pfound.append(pf)
         pose.append(p); hands.append(hh); hscore.append(sc); hfound.append(fd); hlabel.append(lb)
         i += 1
     if cap is not None:
