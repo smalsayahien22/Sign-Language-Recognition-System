@@ -4,7 +4,11 @@ that exist in features_v2, no dedup information (before == after).
 
 Outputs -> outputs/analysis/ : tables/*.csv, tables.md, *.png
 Plot label language: --lang en (default, English words from KARSL-150_Labels.xlsx) or --lang ar (Arabic words,
-shaped with arabic-reshaper + python-bidi; PNG files get an _ar suffix). CSVs and printed pairs always show both.
+PNG files get an _ar suffix). CSVs and printed pairs always show both.
+Arabic shaping: matplotlib >= 3.10 shapes and orders Arabic text itself, so raw strings are passed to it (running
+arabic-reshaper + python-bidi on top of that double-processes the text and REVERSES the letters). Older matplotlib
+versions need arabic-reshaper + python-bidi; shape() below picks the right way.
+Options: --smoke (only existing npz), --max-per-class N (quick check on N videos per word).
 """
 import json
 import sys
@@ -35,9 +39,23 @@ for i, a in enumerate(sys.argv):
         LANG = a.split("=", 1)[1]
 assert LANG in ("en", "ar"), "--lang must be en or ar"
 SUF = "_ar" if LANG == "ar" else ""
-if LANG == "ar":
+MAXPC = None
+for i, a in enumerate(sys.argv):
+    if a == "--max-per-class" and i + 1 < len(sys.argv):
+        MAXPC = int(sys.argv[i + 1])
+MPL_SHAPES_ARABIC = tuple(int(x) for x in matplotlib.__version__.split(".")[:2]) >= (3, 10)
+
+
+def shape(text):
+    """Arabic string ready for matplotlib (see module docstring)."""
+    if MPL_SHAPES_ARABIC:
+        return str(text)
     import arabic_reshaper
     from bidi.algorithm import get_display
+    return get_display(arabic_reshaper.reshape(str(text)))
+
+
+if LANG == "ar":
     from matplotlib import font_manager
     _have = {f.name for f in font_manager.fontManager.ttflist}
     _font = next((f for f in ("Segoe UI", "Tahoma", "Arial", "Dubai", "Noto Naskh Arabic") if f in _have), None)
@@ -74,11 +92,78 @@ def save_table(df, name, md, title):
     print(f"\n== {title} ==\n{df.to_string()}")
 
 
+def pick_distinct_words(S, classes, k=10):
+    """k words that differ most in motion: greedy farthest-point sampling on the class-mean cosine distance
+    (1 - centered cosine). Start = the word least similar to all others. Deterministic."""
+    D = 1 - S
+    first = int(np.argmax(D.mean(1)))
+    chosen = [first]
+    while len(chosen) < min(k, len(classes)):
+        dmin = D[:, chosen].min(1)
+        dmin[chosen] = -1
+        chosen.append(int(np.argmax(dmin)))
+    return [classes[i] for i in chosen]
+
+
+def clustering_figure(X_all, sgn_all, classes, S_cen, lab, both):
+    """Doctor's request: 10 words, ALL their videos. Panels: before clustering (gray) | after K-Means (k=10, fitted on
+    the 50-d PCA features, the same input t-SNE gets) | true word labels with ARI and NMI of K-Means vs the words."""
+    from sklearn.cluster import KMeans
+    from sklearn.metrics import adjusted_rand_score, normalized_mutual_info_score
+    if len(classes) < 3:
+        print("clustering figure skipped (too few classes)")
+        return
+    pick = pick_distinct_words(S_cen, classes)
+    k = len(pick)
+    sel = np.isin(sgn_all, pick)
+    X, y = X_all[sel], sgn_all[sel]
+    X = X - X.mean(0)
+    P = PCA(min(50, X.shape[0] - 1, X.shape[1]), random_state=SEED).fit_transform(X)
+    km = KMeans(k, n_init=10, random_state=SEED).fit(P)
+    ari, nmi = adjusted_rand_score(y, km.labels_), normalized_mutual_info_score(y, km.labels_)
+    Z = TSNE(2, perplexity=min(30, max(2, (len(P) - 1) / 3)), init="pca", random_state=SEED).fit_transform(P)
+    print(f"\n== clustering: {k} words, {len(y)} videos | ARI {ari:.3f} | NMI {nmi:.3f} ==")
+    for c in pick:
+        print(f"  {c} {both(c)}: {(y == c).sum()} videos")
+    cmap = plt.get_cmap("tab10")
+    fig, axs = plt.subplots(1, 3, figsize=(21, 7.8))
+    axs[0].scatter(*Z.T, s=9, c="#9a9a9a", alpha=.7)
+    axs[0].set_title("Before clustering (no labels)")
+    for j in range(k):
+        m = km.labels_ == j
+        axs[1].scatter(*Z[m].T, s=9, color=cmap(j), alpha=.75)
+    for j in range(k):                                  # cluster centers drawn at the mean t-SNE position of the cluster
+        cx, cy = Z[km.labels_ == j].mean(0)
+        axs[1].scatter([cx], [cy], marker="X", s=260, color=cmap(j), edgecolor="black", linewidth=1.6, zorder=5)
+        axs[1].text(cx, cy, str(j + 1), ha="center", va="center", fontsize=7, color="white", zorder=6, weight="bold")
+    axs[1].set_title(f"After K-Means (k={k}); X = cluster center (mean position in the t-SNE plane)")
+    for j, c in enumerate(pick):
+        m = y == c
+        axs[2].scatter(*Z[m].T, s=9, color=cmap(j), alpha=.75, label=f"{c} {lab(c)}")
+    axs[2].set_title("True word labels")
+    axs[2].text(0.02, 0.98, f"K-Means vs true words\nARI = {ari:.3f}\nNMI = {nmi:.3f}", transform=axs[2].transAxes,
+                va="top", fontsize=12, bbox=dict(boxstyle="round", fc="white", ec="#444", alpha=.9))
+    axs[2].legend(loc="upper center", bbox_to_anchor=(0.5, -0.03), ncol=2, fontsize=9, markerscale=2.2, frameon=False)
+    for a in axs:
+        a.set_xticks([])
+        a.set_yticks([])
+        a.set_xlabel("t-SNE 1")
+        a.set_ylabel("t-SNE 2")
+    fig.suptitle(f"{k} words that differ most in motion - {len(y)} videos (all persons) - K-Means on 50-d PCA of the keypoint features",
+                 fontsize=13)
+    fig.savefig(OUT / f"tsne_clustering_10words{SUF}.png", dpi=130, bbox_inches="tight")
+    plt.close(fig)
+    ct = pd.crosstab(pd.Series([f"{c} {both(c)}" for c in y], name="word"), pd.Series(km.labels_ + 1, name="cluster"))
+    ct.to_csv(OUT / "tables" / "clustering_10words_contingency.csv", encoding="utf-8-sig")
+    pd.DataFrame([dict(words=" | ".join(f"{c} {both(c)}" for c in pick), videos=len(y), k=k, ARI=round(ari, 4),
+                       NMI=round(nmi, 4))]).to_csv(OUT / "tables" / "clustering_10words_metrics.csv", index=False, encoding="utf-8-sig")
+
+
 def main():
     names = load_names()
     en = lambda s: names.get(s, ("", s))[1]
     both = lambda s: f"{names[s][0]} ({names[s][1]})" if s in names else s
-    lab = (lambda s: get_display(arabic_reshaper.reshape(str(names[s][0])))) if LANG == "ar" else en
+    lab = (lambda s: shape(names[s][0])) if LANG == "ar" else en
     md = ["# Data analysis"]
 
     # ---------------- items before / after dedup ----------------
@@ -93,6 +178,15 @@ def main():
         sp = json.loads(sp_f.read_text(encoding="utf-8"))
         uniq_rel = set(sp["official_dedup"]["train"]) | set(sp["official_dedup"]["test"])
         uniq = [it for it in allit if it["rel"] in uniq_rel]
+    if MAXPC:
+        seen = Counter()
+        keep = []
+        for it in uniq:
+            seen[it["sign"]] += 1
+            if seen[it["sign"]] <= MAXPC:
+                keep.append(it)
+        uniq = keep
+        print(f"--max-per-class {MAXPC}: using {len(uniq)} videos (quick check, not a result)")
     print(f"items before dedup: {len(allit)} | after (unique, excl. mislabeled): {len(uniq)}")
     md.append("\n> " + ("SMOKE MODE (partial data, no dedup info)" if smoke else "full run") + "\n")
 
@@ -118,6 +212,7 @@ def main():
     tsne_set = set(rng.choice(len(uniq), size=min(TSNE_N, len(uniq)), replace=False).tolist())
     rows, cls_sum, cls_n = [], {}, Counter()
     tsne_X, tsne_meta, missing, failed = [], [], 0, 0
+    all_X, all_sign = [], []                                              # every video (for the clustering figure)
     for k, it in enumerate(uniq):
         f = feat_path(it["rel"])
         if not f.exists():
@@ -142,6 +237,8 @@ def main():
         vec = resample(np.concatenate([s["pose"].reshape(T, -1), s["hands"].reshape(T, -1)], axis=1)).ravel()
         cls_sum[it["sign"]] = cls_sum.get(it["sign"], 0) + vec
         cls_n[it["sign"]] += 1
+        all_X.append(vec)
+        all_sign.append(it["sign"])
         if k in tsne_set:
             tsne_X.append(vec)
             tsne_meta.append((it["person"], it["sign"]))
@@ -219,9 +316,17 @@ def main():
         vals = S[iu]
         top = np.argsort(-vals)[:10]
         print(f"\n== top 10 most similar word pairs ({tag} cosine) ==")
+        pair_rows = []
         for r, t in enumerate(top, 1):
             a, b = classes[iu[0][t]], classes[iu[1][t]]
+            pair_rows.append(dict(rank=r, cosine=round(float(vals[t]), 4), word_a=f"{a} {names[a][0]} ({names[a][1]})",
+                                  word_b=f"{b} {names[b][0]} ({names[b][1]})"))
             print(f"{r:2d}. {vals[t]:.3f} | {a} {names[a][0]} ({names[a][1]})  <->  {b} {names[b][0]} ({names[b][1]})")
+
+        pd.DataFrame(pair_rows).to_csv(OUT / "tables" / f"top10_similar_pairs_{tag}.csv", index=False, encoding="utf-8-sig")
+
+    # ---------------- clustering figure (10 words) ----------------
+    clustering_figure(np.stack(all_X), np.array(all_sign), classes, S_cen, lab, both)
 
     # ---------------- t-SNE ----------------
     X = np.stack(tsne_X)

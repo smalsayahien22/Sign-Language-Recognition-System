@@ -1,0 +1,11 @@
+﻿rank,cosine,word_a,word_b
+1,0.998,0165 يسكت (silence),0196 أم (mother)
+2,0.9937,0165 يسكت (silence),0195 أب (father)
+3,0.993,0251 أناني (selfish),0254 شعور (feeling)
+4,0.9927,0160 يأكل (eat),0199 بنت (girl)
+5,0.9926,0195 أب (father),0196 أم (mother)
+6,0.992,0254 شعور (feeling),0265 صبر (patient)
+7,0.9914,0164 يسمع (hear),0204 شابة (young woman)
+8,0.991,0262 حسد (envy),0269 إيثار (preference)
+9,0.9901,0239 حزين (sad),0256 بكاء (crying)
+10,0.9901,0194 جد (grandfather),0256 بكاء (crying)
