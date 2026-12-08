@@ -2,7 +2,7 @@ name: GP2 (Arabic sign language) tests + evaluation image
 
 on:
   push:
-    branches: [ main, gp2 ]
+    branches: [ main, gp2, game ]
     paths:
       - 'src/**'
       - 'tests/**'
@@ -11,7 +11,7 @@ on:
       - '.dockerignore'
       - '.github/workflows/gp2.yml'
   pull_request:
-    branches: [ main, gp2 ]
+    branches: [ main, gp2, game ]
     paths:
       - 'src/**'
       - 'tests/**'
