@@ -124,3 +124,27 @@ def test_the_countdown_is_cancelled_when_the_position_is_lost():
     e._advance_attempt(att, 11.3, {})                                   # red for 0.8 s >= cancel_after_seconds
     assert e.phase == "idle" and e._attempt is None and "تحرّك لليسار" in e.notice
     assert e.round.hearts == cfg.hearts                                 # a cancelled attempt does not cost a heart
+
+
+def test_an_attempt_with_a_hand_outside_the_picture_is_not_evaluated():
+    # why: when a hand leaves the picture the attempt is not judged: no heart is lost, no points, and the player is told
+    import threading
+    import numpy as np
+    from game import logic, readiness
+    cfg = logic.load_config()
+    e = server.Engine.__new__(server.Engine)
+    e.cfg, e.lock, e.phase, e.notice, e.wh, e.attempts_dir = cfg, threading.RLock(), "idle", None, (640, 480), None
+    e.round = logic.Round(logic.build_worlds(cfg)[0], cfg)
+    e.ready, e._attempt, e.last_result, e.result_seq, e.info = readiness.Readiness(True, "ok", "ok"), None, None, 0, dict(camera_fps=30.0)
+    e.start_attempt()
+    att = e._attempt
+
+    def frame(t, out):
+        return dict(pose=np.zeros((7, 4), np.float32), hands=np.zeros((2, 21, 3), np.float32), score=np.zeros(2), found=np.zeros(2, bool),
+                    label=np.full(2, -1), pose_found=False, t=t, sh_ok=True, hand_out=out)
+    att["frames"] = [frame(i / 30, i % 2 == 0) for i in range(60)]        # half of the frames: a hand is outside
+    e._finish_attempt(att)
+    r = e.last_result
+    assert r["invalid"] and not r["success"] and r["points"] == 0 and "برا الصورة" in r["message"]
+    assert e.round.hearts == cfg.hearts and e.round.points == 0 and e.round.attempts == 0     # nothing counted
+    assert e.phase == "result" and e.result_seq == 1 and r["diagnostics"]["hands_out_pct"] == 50.0

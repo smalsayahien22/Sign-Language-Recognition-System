@@ -58,6 +58,25 @@ def motion_signal(pose, hands, found, wh, prev=None, dt=None):
     return drop, state, speed
 
 
+def hands_out_of_frame(pose, hands, found, pose_found=True, margin=0.01):
+    """True when a hand is (partly) outside the picture on the left, the right or the TOP: a pose wrist beyond the border (MediaPipe
+    still returns the coordinates, with a low visibility, when the wrist is outside) or a detected hand with a point outside.
+    The BOTTOM edge is ignored on purpose: in 23% of the KArSL videos the resting hand is cut by the bottom edge all the time (checked on 1500
+    videos; with the bottom edge counted a quarter of the dataset would be rejected, without it 0.6%), and a resting hand does not matter.
+    pose (7,4), hands (2,21,3), found (2,). Unknown (no pose) counts as inside."""
+    if not pose_found:
+        return False
+    w = np.asarray(pose, np.float32)[[L_WR, R_WR], :2]
+    if ((w[:, 0] < margin) | (w[:, 0] > 1 - margin) | (w[:, 1] < margin)).any():
+        return True
+    for k in range(2):
+        if bool(found[k]):
+            h = np.asarray(hands, np.float32)[k, :, :2]
+            if ((h[:, 0] < 0.0) | (h[:, 0] > 1.0) | (h[:, 1] < 0.0)).any():
+                return True
+    return False
+
+
 class HandMotionTracker:
     """Which hand moves more (over the last `window` frames): path length of the two pose wrists, in shoulder widths.
     'left'/'right' are the LEFT/RIGHT of the person in the frame the model sees (the dataset signers move mostly the left)."""

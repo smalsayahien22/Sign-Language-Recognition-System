@@ -1,11 +1,15 @@
 """Position box of the game: is the player sitting where the KArSL signers sat? Pure logic (no camera, no cv2).
 
-Checked every frame from the pose shoulders:
+Checked every frame from the pose landmarks:
   1. both shoulders detected (in at least `shoulders_min_fraction` of the last `shoulders_window` frames)
-  2. shoulder width relative to the frame HEIGHT inside the KArSL range (p5-p95 of pose_targets.json, widened by `width_margin`);
-     the height is used because a webcam is 4:3 and KArSL 16:9: the same distance gives a different fraction of the WIDTH but the
-     same fraction of the HEIGHT (the same vertical framing, so the hands stay in the picture)
-  3. the middle of the shoulders near the middle of the picture (x within center_x_tol of center_x_target, y inside the KArSL range
+  2. shoulder width relative to the frame HEIGHT: not smaller than the KArSL p5 (minus `width_margin`) and not larger than
+     `width_max_h` (0.45). The keypoints are normalised by the shoulder width, so the distance itself does not matter for the model;
+     what matters is that everything the sign needs is in the picture, hence the next three checks instead of a narrow width range.
+     (The height is used because a webcam is 4:3 or 16:9 and KArSL 16:9.)
+  3. both elbows visible and inside the frame
+  4. room above the head (head top = nose minus 0.40 shoulder widths, at least `headroom_min` of the frame height from the top edge)
+  5. both wrists inside the frame
+  6. the middle of the shoulders near the middle of the picture (x within center_x_tol of center_x_target, y inside the KArSL range
      widened by center_y_margin)
 The position of the shoulders is judged as the player SEES it (the picture is a mirror), so "move right" means: move to your right.
 Values are smoothed (exponential average), the limits come from game_config.json ("position") and pose_targets.json.
@@ -22,6 +26,9 @@ MESSAGES = {
     "no_shoulders": "خلّي كتافك ظاهرين",
     "too_far": "قرّب شوي",
     "too_close": "ارجع لورا",
+    "no_elbows": "خلّي كوعينك ظاهرين",
+    "no_headroom": "اترك مسافة فوق راسك",
+    "wrists_out": "خلّي إيديك ضمن الصورة",
     "move_right": "تحرّك لليمين",
     "move_left": "تحرّك لليسار",
     "too_low": "اجلس أعلى شوي",
@@ -56,7 +63,8 @@ class ReadinessChecker:
         p.update(position or {})
         self.p = p
         w, y = t["shoulder_width_rel_height"], t["shoulder_mid_y"]
-        self.w_lo, self.w_hi = w["p5"] * (1 - p["width_margin"]), w["p95"] * (1 + p["width_margin"])
+        self.w_lo = w["p5"] * (1 - p["width_margin"])
+        self.w_hi = p.get("width_max_h", w["p95"] * (1 + p["width_margin"]))
         self.y_lo, self.y_hi = y["p5"] - p["center_y_margin"], y["p95"] + p["center_y_margin"]
         self.silhouette = dict(      # for the page: the pose to take, as fractions of the frame (height units for the sizes)
             cx=p["center_x_target"], cy=y["p50"], shoulder_width_h=w["p50"], nose_dx_sw=t["nose_dx_sw"]["p50"],
@@ -71,9 +79,10 @@ class ReadinessChecker:
         a = self.p["smooth"]
         return new if old is None else (1 - a) * old + a * new
 
-    def update(self, shoulders, width_h=0.0, cx=0.0, cy=0.0, width_w=0.0):
+    def update(self, shoulders, width_h=0.0, cx=0.0, cy=0.0, width_w=0.0, elbows_ok=True, headroom=1.0, wrists_in=True):
         """shoulders: both detected in this frame; width_h / width_w: shoulder width in pixels / frame height / frame width;
-        cx, cy: middle of the shoulders as fractions of the DISPLAYED (mirrored) frame."""
+        cx, cy: middle of the shoulders as fractions of the DISPLAYED (mirrored) frame; elbows_ok: both elbows visible and inside the frame;
+        headroom: distance from the top of the head to the top edge (fraction of the frame height); wrists_in: both wrists inside."""
         self._vis.append(bool(shoulders))
         if shoulders:
             self._w, self._ww = self._ema(self._w, width_h), self._ema(self._ww, width_w)
@@ -85,6 +94,12 @@ class ReadinessChecker:
             return self._r("too_far")
         if self._w > self.w_hi:
             return self._r("too_close")
+        if not elbows_ok:
+            return self._r("no_elbows")
+        if headroom < self.p.get("headroom_min", 0.03):
+            return self._r("no_headroom")
+        if not wrists_in:
+            return self._r("wrists_out")
         tx, tol = self.p["center_x_target"], self.p["center_x_tol"]
         if self._cx < tx - tol:
             return self._r("move_right")             # on the (mirror) screen the player is too far left: go right

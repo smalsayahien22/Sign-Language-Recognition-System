@@ -52,3 +52,6 @@ button.small.on { background: #bee3f8; }
 .diagpanel table { border-collapse: collapse; font-size: 13px; width: 100%; }
 .diagpanel td { border-bottom: 1px solid #e2e8f0; padding: 3px 6px; } .diagpanel td:first-child { color: #555; width: 45%; }
 .res-ok { color: #276749; font-weight: bold; font-size: 22px; } .res-bad { color: #c53030; font-weight: bold; font-size: 22px; }
+
+.cam-box.handout { border-color: #f6ad55; }
+.cam-box.handout .pos-msg { color: #fbd38d; font-size: 28px; }

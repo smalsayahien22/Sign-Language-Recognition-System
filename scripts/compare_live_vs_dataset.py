@@ -56,62 +56,94 @@ COLS = [("frames", "frames (raw)", "{:.0f}"), ("fps", "fps", "{:.1f}"), ("durati
         ("path_per_s", "wrist path per s (sw/s)", "{:.2f}")]
 
 
+def load_recording(f, whole=False):
+    """One .npz of live_demo --record or of the game (game_attempts/): arrays, word, and only the CUT SIGN (the 'segment' stored by the game)
+    unless whole=True."""
+    z = dict(np.load(f))
+    word = str(z.get("label", "")) or str(z.get("target", "")) or None
+    if not whole and "segment" in z:
+        i0, i1 = [int(v) for v in z["segment"]]
+        for k in ("pose", "hands", "hand_found", "hand_label", "hand_score", "pose_found", "timestamps"):
+            if k in z:
+                z[k] = z[k][i0:i1]
+    return z, word
+
+
+def dataset_stats(word, cache={}):
+    if word not in cache:
+        ds = [m for m in (metrics(np.load(f), False) for f in sorted(config.features_dir().glob(f"*/*/{word}/*.npz"))) if m]
+        cache[word] = (ds, {k: np.nanpercentile([m[k] for m in ds], [10, 50, 90]) for k, _, _ in COLS},
+                       np.mean([m["moving"] == "L" for m in ds]) * 100)
+    return cache[word]
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--recordings", required=True)
-    ap.add_argument("--word", default=None, help="class id (default: the label stored in the recordings)")
+    ap.add_argument("--recordings", required=True, help="folder with .npz files (live_demo --record DIR, or game_attempts/)")
+    ap.add_argument("--word", default=None, help="class id (default: the label / target stored in each recording)")
     ap.add_argument("--checkpoint", default=None)
+    ap.add_argument("--whole", action="store_true", help="use the whole recording, not only the cut sign (game attempts)")
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
     files = sorted(Path(a.recordings).glob("*.npz"))
     if not files:
         sys.exit(f"no .npz in {a.recordings}")
-    recs = [dict(np.load(f)) for f in files]
-    word = a.word or next((str(r["label"]) for r in recs if str(r.get("label", ""))), None)
-    if not word:
-        sys.exit("no word: give --word 0160 or record with --label")
-    names = json.loads((ROOT / "models" / "class_names.json").read_text(encoding="utf-8")).get(word, ["", word])
-    ds_files = sorted((config.features_dir()).glob(f"*/*/{word}/*.npz"))
-    ds = [m for m in (metrics(np.load(f), False) for f in ds_files) if m]
-    ds_mv = np.mean([m["moving"] == "L" for m in ds]) * 100
-    q = {k: np.nanpercentile([m[k] for m in ds], [10, 50, 90]) for k, _, _ in COLS}
-    live = [(f.name, metrics(r, True)) for f, r in zip(files, recs)]
-    L = [f"# Live recordings vs dataset: word {word} {names[0]} ({names[1]})", "",
-         f"{len(recs)} live recordings (`{a.recordings}`) vs {len(ds)} dataset videos of the same word (all persons). "
-         "Dataset cells: median [p10 - p90]. `frames at 30 fps` = frames after resampling by the timestamps (live) / unchanged (dataset).", "",
-         "| | " + " | ".join(c[1] for c in COLS) + " | moving hand |", "|---|" + "---|" * (len(COLS) + 1),
-         "| **dataset** | " + " | ".join(f"{c[2].format(q[c[0]][1])} [{c[2].format(q[c[0]][0])} - {c[2].format(q[c[0]][2])}]" for c in COLS)
-         + f" | left in {ds_mv:.0f}% of videos |"]
-    flags = []
-    for name, m in live:
-        if m is None:
-            L.append(f"| {name} | no shoulders detected |")
-            continue
-        L.append(f"| {name} | " + " | ".join(c[2].format(m[c[0]]) for c in COLS) + f" | {'left' if m['moving'] == 'L' else 'right'} |")
-        for k, lab, _ in COLS:
-            lo, hi = q[k][0], q[k][2]
-            if k != "frames" and not (lo <= m[k] <= hi):
-                flags.append(f"- `{name}`: **{lab}** = {m[k]:.2f} is outside the dataset range [{lo:.2f} - {hi:.2f}]")
-        if m["fps"] < 25:
-            flags.append(f"- `{name}`: the camera delivered only **{m['fps']:.1f} fps** (dataset 30): the time axis needs the resampling to 30 fps "
-                         f"({m['frames']} raw frames -> {m['frames_30']} frames at 30 fps)")
-        if (m["moving"] == "L") != (ds_mv >= 50):
-            flags.append(f"- `{name}`: the **{'left' if m['moving'] == 'L' else 'right'}** hand moves more; in the dataset it is the "
-                         f"{'left' if ds_mv >= 50 else 'right'} hand in {max(ds_mv, 100 - ds_mv):.0f}% of the videos")
-    L += ["", "## Where the recordings differ from the dataset", ""] + (flags or ["- nothing outside the dataset's p10-p90 range"])
+    recs = []
+    for f in files:
+        z, w = load_recording(f, a.whole)
+        recs.append((f, z, a.word or w))
+    if any(w is None for _, _, w in recs):
+        sys.exit("a recording has no word: give --word 0160 or record with --label")
+    allnames = json.loads((ROOT / "models" / "class_names.json").read_text(encoding="utf-8"))
+    L = [f"# Live recordings vs dataset ({len(recs)} recordings, {len({w for _, _, w in recs})} word(s))", "",
+         "Dataset cells: median [p10 - p90] over all unique videos of the same word (all persons). `frames at 30 fps` = frames after the "
+         "resampling by the timestamps (live) / unchanged (dataset). Recordings of the game: only the cut sign is compared (`--whole` = everything).", ""]
+    summary, per_word, model_rows = [], {}, []
     if a.checkpoint:
         import live_demo as ld
         model, classes = ld.load_model(a.checkpoint)
-        nm = json.loads((ROOT / "models" / "class_names.json").read_text(encoding="utf-8"))
+    for word in sorted({w for _, _, w in recs}):
+        names = allnames.get(word, ["", word])
+        ds, q, ds_mv = dataset_stats(word)
+        L += [f"## Word {word} {names[0]} ({names[1]}): {sum(1 for _, _, w in recs if w == word)} recording(s) vs {len(ds)} dataset videos", "",
+              "| | " + " | ".join(c[1] for c in COLS) + " | moving hand |", "|---|" + "---|" * (len(COLS) + 1),
+              "| **dataset** | " + " | ".join(f"{c[2].format(q[c[0]][1])} [{c[2].format(q[c[0]][0])} - {c[2].format(q[c[0]][2])}]" for c in COLS)
+              + f" | left in {ds_mv:.0f}% of videos |"]
+        for f, r, w in recs:
+            if w != word:
+                continue
+            m = metrics(r, True)
+            if m is None:
+                L.append(f"| {f.name} | no shoulders detected |")
+                continue
+            L.append(f"| {f.name} | " + " | ".join(c[2].format(m[c[0]]) for c in COLS) + f" | {'left' if m['moving'] == 'L' else 'right'} |")
+            summary.append((word, f.name, m, q, ds_mv))
+            if a.checkpoint:
+                nm = {k: v[1] for k, v in allnames.items()}
+                top = lambda x: ld.predict(model, classes, r, 3, resample=x)
+                pt = lambda x: next((p for c, p in ld.predict(model, classes, r, len(classes), resample=x) or [] if c == word), 0)
+                fmt = lambda t: ", ".join(f"{nm[c]} {p * 100:.0f}%" for c, p in t) if t else "-"
+                model_rows.append(f"| `{f.name}` | {fmt(top(False))} | {fmt(top(True))} | {pt(False) * 100:.1f}% / {pt(True) * 100:.1f}% |")
+        L.append("")
+    # what differs most, over all recordings (each against the dataset of its own word)
+    L += ["## What differs most between the recordings and the dataset (all recordings, each against its own word)", "",
+          "| measure | recordings outside the dataset p10-p90 | of those: below / above | median recording / median dataset |", "|---|---|---|---|"]
+    for k, lab, _ in COLS:
+        if k == "frames":
+            continue
+        vals = [(m[k], q[k]) for _, _, m, q, _ in summary]
+        below = sum(v < qq[0] for v, qq in vals)
+        above = sum(v > qq[2] for v, qq in vals)
+        ratio = np.median([v / qq[1] if qq[1] else np.nan for v, qq in vals])
+        L.append(f"| {lab} | {below + above} of {len(vals)} | {below} / {above} | {ratio:.2f} |")
+    wrong = sum((m["moving"] == "L") != (mv >= 50) for _, _, m, _, mv in summary)
+    L += ["", f"Moving hand: the hand that moves in the dataset (majority) is also the one that moves in {len(summary) - wrong} of {len(summary)} recordings "
+          f"({wrong} differ)."]
+    if model_rows:
         L += ["", f"## Model output ({Path(a.checkpoint).parent.name})", "", "| recording | without resampling | with resampling to 30 fps | probability of the true word (without / with) |",
-              "|---|---|---|---|"]
-        fmt = lambda r: ", ".join(f"{nm[c][1]} {p * 100:.0f}%" for c, p in r) if r else "-"
-        for (name, m), r in zip(live, recs):
-            r0, r1 = ld.predict(model, classes, r, 3, resample=False), ld.predict(model, classes, r, 3, resample=True)
-            pt = lambda x: next((p for c, p in ld.predict(model, classes, r, len(classes), resample=x) if c == word), 0) if r0 else 0
-            L.append(f"| `{name}` | {fmt(r0)} | {fmt(r1)} | {pt(False) * 100:.1f}% / {pt(True) * 100:.1f}% |")
-    text = "\n".join(L) + "\n"
-    out = Path(a.out) if a.out else ROOT / "outputs" / "live_vs_dataset" / f"report_{word}.md"
+              "|---|---|---|---|"] + model_rows
+    text = chr(10).join(L) + chr(10)
+    out = Path(a.out) if a.out else ROOT / "outputs" / "live_vs_dataset" / "report.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text, encoding="utf-8")
     print(text)

@@ -242,3 +242,22 @@ def test_hand_motion_tracker_and_fps_meter_and_real_fps_in_stack_frames():
 def test_sentence_default_threshold_is_40_percent():
     s = sl.Sentence()
     assert s.add("0160", 0.41) and not s.add("0161", 0.39)
+
+
+def test_hands_out_of_frame():
+    # why: during recording the game warns (and does not evaluate) when a hand leaves the picture
+    pose = np.zeros((7, 4), np.float32)
+    pose[:, :2] = 0.5
+    hands, found = np.full((2, 21, 3), 0.5, np.float32), np.array([True, False])
+    assert not sl.hands_out_of_frame(pose, hands, found)
+    p2 = pose.copy(); p2[sl.R_WR, 0] = 1.2                              # a wrist beyond the right edge
+    assert sl.hands_out_of_frame(p2, hands, found)
+    p3 = pose.copy(); p3[sl.L_WR, 1] = 0.005                            # on the top border
+    assert sl.hands_out_of_frame(p3, hands, found)
+    p4 = pose.copy(); p4[sl.R_WR, 1] = 1.2                              # below the picture: a resting hand, ignored (23% of KArSL videos)
+    h4 = hands.copy(); h4[0, :, 1] = 1.1
+    assert not sl.hands_out_of_frame(p4, h4, found)
+    h2 = hands.copy(); h2[0, 5, 1] = -0.05                              # a finger above the picture
+    assert sl.hands_out_of_frame(pose, h2, found)
+    assert not sl.hands_out_of_frame(pose, h2, np.array([False, False]))   # a hand that was not detected does not count
+    assert not sl.hands_out_of_frame(p2, hands, found, pose_found=False)   # no pose: unknown, counts as inside

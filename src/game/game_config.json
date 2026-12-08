@@ -22,7 +22,13 @@
     "smooth": 0.3,
     "shoulders_window": 10,
     "shoulders_min_fraction": 0.8,
-    "cancel_after_seconds": 0.7
+    "cancel_after_seconds": 0.7,
+    "width_max_h": 0.45,
+    "headroom_min": 0.03,
+    "frame_margin": 0.02,
+    "elbow_vis_min": 0.5,
+    "wrist_vis_min": 0.3,
+    "hand_out_max_fraction": 0.1
   },
   "worlds": [
     {

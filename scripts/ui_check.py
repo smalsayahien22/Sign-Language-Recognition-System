@@ -37,14 +37,18 @@ setTimeout(() => {
   out.countdown = { overlayHidden: $('overlay').hidden, text: $('overlay').textContent, startDisabled: $('start').disabled };
   render({ ...base, phase: 'recording', time_left: 3.0 });
   out.recording = { recHidden: $('rec').hidden, left: $('rec-left').textContent, barHidden: $('bar').hidden, fill: $('bar-fill').style.width, overlay: $('overlay').textContent };
+  render({ ...base, phase: 'recording', time_left: 3.0, hand_out: true });
+  out.handout = { msg: $('pos-msg').textContent, boxClass: $('cam-box').classList.contains('handout') };
   render({ ...base, phase: 'evaluating', time_left: 0 });
   out.evaluating = { overlay: $('overlay').textContent, recHidden: $('rec').hidden };
   showResult({ success: true, stars: 2, points: 20, challenge: false, top3: [{ ar: 'السلام عليكم', prob: .43 }, { ar: 'شكراً', prob: .2 }],
     nearest_wrong: { ar: 'شكراً' }, sign_found: false, saved_as: 'x.npz',
-    diagnostics: { segment_frames: 33, frames_recorded: 150, fps: 28.5, camera_fps: 30.1, hand_detection_left: 87.9, hand_detection_right: 72.7,
+    diagnostics: { hands_out_pct: 3.2, segment_frames: 33, frames_recorded: 150, fps: 28.5, camera_fps: 30.1, hand_detection_left: 87.9, hand_detection_right: 72.7,
                    shoulders_stayed_visible: true, shoulders_visible_pct: 100, sign_found: false, raise_level: 0.7 } });
   out.result = { stars: $('stars').textContent, text: $('result-text').textContent, detail: $('result-detail').textContent, diagRows: $('diag-table').rows.length,
                  diagText: $('diag-table').textContent, panelOpen: $('diag-panel').open };
+  showResult({ invalid: true, message: 'يدك طلعت برا الصورة', success: false, stars: 0, points: 0, top3: [], diagnostics: { hands_out_pct: 40, fps: 28, camera_fps: 30 } });
+  out.invalid = { stars: $('stars').textContent, text: $('result-text').textContent, detail: $('result-detail').textContent };
   render({ ...base, notice: 'انلغت المحاولة: قرّب شوي' });
   out.notice = { hidden: $('notice').hidden, text: $('notice').textContent };
   render({ ...base, round: { ...base.round, status: 'lost', word: null } });
@@ -57,6 +61,7 @@ setTimeout(() => {
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8")
     edge = next((e for e in EDGES if Path(e).exists()), None)
     if not edge:
         sys.exit("Microsoft Edge not found: skipped")
@@ -79,7 +84,8 @@ def main():
           and out["countdown"]["overlayHidden"] is False and out["countdown"]["text"] == "3" and out["countdown"]["startDisabled"]
           and out["recording"]["recHidden"] is False and out["recording"]["fill"].startswith("4") and out["recording"]["overlay"] == "ابدأ!"
           and out["evaluating"]["overlay"] == "انتهى!" and out["evaluating"]["recHidden"]
-          and out["result"]["stars"] == "★★☆" and out["result"]["diagRows"] == 8 and "28.5" in out["result"]["diagText"]
+          and out["result"]["stars"] == "★★☆" and out["result"]["diagRows"] == 9 and out["handout"]["msg"] == "يدك برا الصورة!" and out["handout"]["boxClass"]
+          and out["invalid"]["stars"] == "⚠" and "برا الصورة" in out["invalid"]["text"] and "28.5" in out["result"]["diagText"]
           and out["notice"]["hidden"] is False and out["end"]["endHidden"] is False and out["end"]["startHidden"] is True
           and "skeleton" in out["reference"]["info"] or "هيكل" in out["reference"]["info"])
     print("UI CHECK:", "OK" if ok else "FAILED")

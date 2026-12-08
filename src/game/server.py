@@ -25,6 +25,7 @@ import json
 import sys
 import threading
 import time
+from collections import deque
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -47,20 +48,22 @@ TOP_K = 10
 
 class Engine:
     def __init__(self, checkpoint=DEFAULT_CHECKPOINT, cfg=None, camera=0, video=None, dominant_hand="left",
-                 progress_path=None, names_path=None, preview_width=320, attempts_dir=DEFAULT_ATTEMPTS, reference=None):
+                 progress_path=None, names_path=None, preview_width=320, attempts_dir=DEFAULT_ATTEMPTS, reference=None,
+                 resolution=(1280, 720)):
         self.cfg = cfg or logic.load_config()
         self.names = ld.load_names(names_path)
         self.worlds = logic.build_worlds(self.cfg, {k: list(v) for k, v in self.names.items()})
         self.progress = logic.Progress(progress_path)
         self.model, self.classes = ld.load_model(checkpoint)
         self.camera, self.video, self.flipped, self.preview_width = camera, video, dominant_hand == "right", preview_width
-        self.attempts_dir = Path(attempts_dir) if attempts_dir else None
+        self.attempts_dir, self.resolution = (Path(attempts_dir) if attempts_dir else None), tuple(resolution)
         self._reference = reference
         self.lock = threading.RLock()
         self.round, self.phase, self.time_left, self.notice = None, "idle", 0.0, None
         self.last_result, self.result_seq = None, 0
         self.jpeg, self.error = None, None
-        self.info = dict(camera_fps=0.0)
+        self.info = dict(camera_fps=0.0, camera="")
+        self._out_hist, self.hand_out_now = deque(maxlen=5), False
         self.checker = readiness.ReadinessChecker(position=self.cfg.position)
         self.ready = readiness.Readiness(False, "no_shoulders", readiness.MESSAGES["no_shoulders"])
         self.clients, self._last_client_t = 0, 0.0
@@ -152,7 +155,8 @@ class Engine:
             return dict(phase=self.phase, time_left=round(max(self.time_left, 0.0), 2), attempt_seconds=self.cfg.attempt_seconds,
                         countdown_seconds=self.cfg.countdown_seconds, ready=self.ready.to_dict(), notice=self.notice,
                         round=r.to_dict() if r else None, total_points=self.progress.data["total_points"],
-                        camera_fps=round(self.info["camera_fps"], 1), error=self.error)
+                        camera_fps=round(self.info["camera_fps"], 1), camera=self.info["camera"],
+                        hand_out=bool(self.hand_out_now and self.phase == "recording"), error=self.error)
 
     def config_payload(self):
         return dict(silhouette=self.checker.silhouette, attempt_seconds=self.cfg.attempt_seconds,
@@ -223,10 +227,11 @@ class Engine:
             if s is not None:
                 det = dict(left=float(s["found_assigned"][:, 0].mean() * 100), right=float(s["found_assigned"][:, 1].mean() * 100))
         sh = float(np.mean([f.get("sh_ok", False) for f in frames]) * 100) if frames else 0.0
+        out = float(np.mean([f.get("hand_out", False) for f in seg]) * 100) if len(seg) else 0.0
         return dict(frames_recorded=len(frames), segment_frames=len(seg), segment_start=i0, segment_end=i1, sign_found=bool(found),
                     fps=round(rec_fps, 1), camera_fps=round(self.info["camera_fps"], 1), hand_detection_left=round(det["left"], 1),
                     hand_detection_right=round(det["right"], 1), shoulders_visible_pct=round(sh, 1), shoulders_stayed_visible=sh >= 95.0,
-                    raise_level=None)
+                    hands_out_pct=round(out, 1), raise_level=None)
 
     def _save_attempt(self, word, frames, result_dict, diagnostics, att):
         if self.attempts_dir is None or len(frames) < 2:
@@ -245,6 +250,9 @@ class Engine:
         word, frames = att["word"], att["frames"]
         level = self._calibrated_level(att["ready"])
         seg, found, i0, i1 = self._cut(frames, level)
+        out_frac = float(np.mean([f.get("hand_out", False) for f in seg])) if seg else 0.0
+        if out_frac >= self.cfg.position.get("hand_out_max_fraction", 0.10):
+            return self._invalid_attempt(att, frames, seg, found, i0, i1, out_frac, level)
         top, raw_seg = None, None
         if len(seg) >= 2:
             raw_seg = sl.stack_frames(seg, self.wh, 30.0)
@@ -257,6 +265,23 @@ class Engine:
             if self.round.status != "playing":
                 self._close_round()
             rd = self._result_dict(res, top, diag, None)
+        rd["saved_as"] = self._save_attempt(word, frames, rd, diag, att)
+        with self.lock:
+            self.last_result = rd
+            self.result_seq += 1
+            self._attempt, self.phase, self.time_left = None, "result", 0.0
+
+    def _invalid_attempt(self, att, frames, seg, found, i0, i1, out_frac, level):
+        """A hand left the picture while signing: the attempt is NOT evaluated (no heart is lost, no points) and the player is told."""
+        word = att["word"]
+        diag = self._diagnostics(frames, seg, found, i0, i1, None)
+        diag.update(raise_level=round(level, 2))
+        msg = f"يدك طلعت برا الصورة ({out_frac * 100:.0f}% من الإشارة): ما انحسبت المحاولة، ابعدي شوي أو خلّي إيديك ضمن الصورة"
+        with self.lock:
+            rd = dict(invalid=True, message=msg, success=False, stars=0, points=0, challenge=word.challenge,
+                      target=dict(id=word.id, ar=word.ar, en=word.en), predicted=None, target_prob=0.0, target_rank=0, nearest_wrong=None,
+                      nearest_wrong_prob=0.0, top3=[], sign_found=diag["sign_found"], segment_frames=diag["segment_frames"],
+                      diagnostics=diag, saved_as=None, round=self.round.to_dict())
         rd["saved_as"] = self._save_attempt(word, frames, rd, diag, att)
         with self.lock:
             self.last_result = rd
@@ -359,21 +384,43 @@ class Engine:
             finally:
                 grab.stop()
 
+    def _framing(self, P, sh_px):
+        """(elbows ok, headroom, wrists inside) from the pose landmarks (x, y, z, visibility), see readiness.py."""
+        pos, H = self.cfg.position, self.wh[1]
+        m = pos.get("frame_margin", 0.02)
+        inside = lambda i, vis_min: bool(P[i, 3] >= vis_min and m <= P[i, 0] <= 1 - m and m <= P[i, 1] <= 1 - m)
+        elbows = inside(3, pos.get("elbow_vis_min", 0.5)) and inside(4, pos.get("elbow_vis_min", 0.5))
+        wv = pos.get("wrist_vis_min", 0.3)
+        wrists = all(P[i, 3] >= wv and m <= P[i, 0] <= 1 - m and m <= P[i, 1] <= 1.0 for i in (sl.L_WR, sl.R_WR))    # bottom edge: just inside
+        headroom = float(P[0, 1]) - 0.40 * (sh_px / H)             # top of the head (nose - 0.40 shoulder widths) in frame heights
+        return elbows, headroom, wrists
+
     def _update_ready(self, fr):
         ok_sh, sh_px = ld.shoulder_info(fr, self.wh)
         W, H = self.wh
         fr["sh_ok"] = ok_sh
+        fr["hand_out"] = sl.hands_out_of_frame(fr["pose"], fr["hands"], fr["found"], fr["pose_found"])
+        self._out_hist.append(fr["hand_out"])
+        self.hand_out_now = sum(self._out_hist) >= 2                    # out in 2 of the last 5 frames: warn now
         if ok_sh:
             P = fr["pose"]
             cx_raw = float((P[sl.L_SH, 0] + P[sl.R_SH, 0]) / 2)
             cy = float((P[sl.L_SH, 1] + P[sl.R_SH, 1]) / 2)
-            self.ready = self.checker.update(True, sh_px / H, 1.0 - cx_raw, cy, sh_px / W)       # displayed x = mirrored
+            elbows, headroom, wrists = self._framing(P, sh_px)
+            self.ready = self.checker.update(True, sh_px / H, 1.0 - cx_raw, cy, sh_px / W, elbows, headroom, wrists)   # displayed x = mirrored
         else:
             self.ready = self.checker.update(False)
 
     def _stream(self):
-        cap = cv2.VideoCapture(self.video if self.video else self.camera)
-        if not cap.isOpened():
+        if self.video:
+            cap = cv2.VideoCapture(self.video)
+            self.info["camera"] = f"video {Path(self.video).name}"
+        else:
+            cap, cam = ld.open_camera(self.camera, self.resolution)
+            if cap is not None:
+                self.info["camera"] = f"{cam['actual'][0]}x{cam['actual'][1]}"
+                print(ld.describe_camera(cam), flush=True)
+        if cap is None or not cap.isOpened():
             raise RuntimeError("cannot open the camera" if not self.video else f"cannot open {self.video}")
         self.wh = (int(cap.get(3)), int(cap.get(4)))
         det = ld.Detector()
@@ -484,6 +531,8 @@ def create_app(engine):
 def add_engine_args(a):
     a.add_argument("--checkpoint", default=str(DEFAULT_CHECKPOINT), help="the final model (best.pt)")
     a.add_argument("--camera", type=int, default=0)
+    a.add_argument("--resolution", default="1280x720", type=lambda v: tuple(int(x) for x in v.lower().split("x")),
+                   help="camera resolution to ask for (default 1280x720; if the camera does not give it, the highest 16:9 one it gives)")
     a.add_argument("--video", default=None, help="play a video file instead of the camera (tests)")
     a.add_argument("--dominant-hand", choices=["left", "right"], default="left",
                    help="the dataset signers move mostly the LEFT hand; right = flip the frame before MediaPipe")
@@ -495,7 +544,7 @@ def add_engine_args(a):
 
 def make_engine(args):
     return Engine(args.checkpoint, camera=args.camera, video=args.video, dominant_hand=args.dominant_hand, progress_path=args.progress,
-                  attempts_dir=args.attempts)
+                  attempts_dir=args.attempts, resolution=args.resolution)
 
 
 if __name__ == "__main__":

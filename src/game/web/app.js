@@ -63,7 +63,7 @@ function render(s) {
   const r = s.round;
   $("screen-worlds").hidden = !!r;
   $("screen-play").hidden = !r;
-  $("diag").textContent = `الكاميرا: ${s.camera_fps} إطار/ث` + (s.error ? ` · ${s.error}` : "");
+  $("diag").textContent = `الكاميرا: ${s.camera || "?"} · ${s.camera_fps} إطار/ث` + (s.error ? ` · ${s.error}` : "");
   if (!r) { if (hadRound || !$("worlds").children.length) loadWorlds(); hadRound = false; prev.word = null; return; }
   hadRound = true;
   $("hearts").textContent = "♥".repeat(r.hearts) + "♡".repeat(r.max_hearts - r.hearts);
@@ -81,7 +81,8 @@ function render(s) {
   box.classList.toggle("ok", s.ready.ok);
   box.classList.toggle("bad", !s.ready.ok);
   box.classList.toggle("rec", s.phase === "recording");
-  $("pos-msg").textContent = s.phase === "recording" ? "" : s.ready.message;
+  $("pos-msg").textContent = s.phase === "recording" ? (s.hand_out ? "يدك برا الصورة!" : "") : s.ready.message;
+  box.classList.toggle("handout", !!s.hand_out);
   $("start").disabled = running || r.status !== "playing" || !s.ready.ok;
   $("start").hidden = r.status !== "playing";
   $("start").textContent = s.phase === "result" ? "حاول مرة ثانية / التالي" : "ابدأ";
@@ -113,6 +114,11 @@ function render(s) {
 // ------------------------------------------------------------------ result + diagnostics panel
 function showResult(res) {
   $("result").hidden = false;
+  if (res.invalid) {            // a hand left the picture: not evaluated, no heart lost
+    $("stars").textContent = "⚠";
+    $("result-text").innerHTML = `<span class="res-bad">${res.message}</span>`;
+    $("result-detail").textContent = "ما انخسر قلب. حاول مرة ثانية.";
+  } else {
   $("stars").textContent = "★".repeat(res.stars) + "☆".repeat(3 - res.stars);
   $("result-text").innerHTML = res.success ? `<span class="res-ok">نجحت! +${res.points} نقطة</span>` : `<span class="res-bad">لم تنجح</span>`;
   const top = res.top3.map((t) => `${t.ar} ${(t.prob * 100).toFixed(0)}%`).join(" · ");
@@ -120,6 +126,7 @@ function showResult(res) {
   if (!res.success && res.nearest_wrong) d += ` — أقرب كلمة غلط: ${res.nearest_wrong.ar}`;
   if (!res.sign_found) d += " — لم تُكتشف إشارة بوضوح (ارفع يدك وحرّكها)";
   $("result-detail").textContent = d;
+  }
   const g = res.diagnostics, row = (a, b) => `<tr><td>${a}</td><td>${b}</td></tr>`;
   $("diag-table").innerHTML =
     row("أعلى 3 توقعات", res.top3.map((t) => `${t.ar} (${(t.prob * 100).toFixed(1)}%)`).join("، ") || "—") +
@@ -127,6 +134,7 @@ function showResult(res) {
     row("الـ fps (التسجيل / الكاميرا)", `${g.fps} / ${g.camera_fps}`) +
     row("كشف اليد اليسرى / اليمنى", `${g.hand_detection_left}% / ${g.hand_detection_right}%`) +
     row("الكتفان ظلّوا ظاهرين", `${g.shoulders_stayed_visible ? "نعم" : "لا"} (${g.shoulders_visible_pct}% من الفريمات)`) +
+    row("اليد برا الصورة (من فريمات الإشارة)", `${g.hands_out_pct}%`) +
     row("sign_found (اكتُشفت إشارة)", g.sign_found ? "نعم" : "لا (استُخدم التسجيل كله)") +
     row("مستوى اليد المرفوعة", g.raise_level) +
     row("المحاولة محفوظة", res.saved_as || "—");

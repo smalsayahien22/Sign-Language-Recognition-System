@@ -103,6 +103,50 @@ class Detector:
         self.pose.close()
 
 
+RES_16_9 = [(1920, 1080), (1600, 900), (1280, 720), (1024, 576), (960, 540), (854, 480), (640, 360)]
+
+
+def _fourcc(cap):
+    v = int(cap.get(cv2.CAP_PROP_FOURCC))
+    t = "".join(chr((v >> 8 * i) & 0xFF) for i in range(4))
+    return t if t.isalnum() else "unknown codec"
+
+
+def open_camera(index=0, size=(1280, 720), tries=10):
+    """Open the camera at `size` (default 1280x720; MJPG first, because most webcams only give 30 fps at HD with MJPG).
+    If the camera does not give that size, the HIGHEST 16:9 resolution it does give is used. Returns (cap, info) with
+    info = dict(requested, actual, fourcc, driver_fps); cap is None when the camera cannot be opened."""
+    cap = cv2.VideoCapture(index)
+    for _ in range(tries):                       # the driver needs a moment to release the camera between uses
+        if cap.isOpened():
+            break
+        time.sleep(0.5)
+        cap = cv2.VideoCapture(index)
+    if not cap.isOpened():
+        return None, None
+
+    def attempt(w, h):
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, w)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, h)
+        for _ in range(3):                       # the first frames after a change can still have the old size
+            ok, f = cap.read()
+        return (f.shape[1], f.shape[0]) if ok else None
+    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+    got = attempt(*size)
+    if got != tuple(size):
+        for w, h in [r for r in RES_16_9 if r != tuple(size)]:       # highest 16:9 resolution the camera accepts
+            got = attempt(w, h)
+            if got == (w, h):
+                break
+    info = dict(requested=tuple(size), actual=got, fourcc=_fourcc(cap), driver_fps=cap.get(cv2.CAP_PROP_FPS))
+    return cap, info
+
+
+def describe_camera(info):
+    return (f"camera: requested {info['requested'][0]}x{info['requested'][1]}, got {info['actual'][0]}x{info['actual'][1]} "
+            f"({info['fourcc']}, driver says {info['driver_fps']:.0f} fps)")
+
+
 class FrameGrabber(threading.Thread):
     """Reads the camera in its own thread and stamps every frame with the time it arrived (seconds since start).
     At most `maxlen` frames wait for the detection; older ones are dropped (counted) - the timestamps of the frames that are
@@ -256,8 +300,13 @@ def run(args):
     mode = args.mode if args.mode in ("auto", "manual") else "whole"
     flipped = args.dominant_hand == "right"
     src = args.video if args.video else args.camera
-    cap = cv2.VideoCapture(src)
-    if not cap.isOpened():
+    if args.video:
+        cap = cv2.VideoCapture(src)
+    else:
+        cap, cam_info = open_camera(src, tuple(args.resolution))
+        if cap is not None:
+            print(describe_camera(cam_info), flush=True)
+    if cap is None or not cap.isOpened():
         sys.exit(f"cannot open {'video ' + str(args.video) if args.video else 'camera ' + str(args.camera)}")
     nominal_fps = cap.get(cv2.CAP_PROP_FPS) or 0.0
     fps_file = (nominal_fps or 30.0) if args.video else None
@@ -398,14 +447,11 @@ def fps_test(args):
     res = {}
     dummy = dict(pose=np.zeros((7, 4), np.float32), hands=np.zeros((2, 21, 3), np.float32), found=np.zeros(2, bool), pose_found=False)
     for tag in ("A camera only", "B sequential read+detect", "C thread + detect", "D sequential + old drawing", "E thread + new drawing"):
-        cap = cv2.VideoCapture(args.camera)
-        for _ in range(10):                  # the driver needs a moment to release the camera between the tests
-            if cap.isOpened():
-                break
-            time.sleep(0.5)
-            cap = cv2.VideoCapture(args.camera)
-        if not cap.isOpened():
+        cap, info = open_camera(args.camera, tuple(args.resolution))
+        if cap is None:
             sys.exit("cannot open camera")
+        if not res:
+            print(describe_camera(info), flush=True)
         nominal = cap.get(cv2.CAP_PROP_FPS)
         wh = (int(cap.get(3)), int(cap.get(4)))
         det = Detector() if not tag.startswith("A") else None
@@ -451,6 +497,8 @@ def parse_args(argv=None):
     a.add_argument("--checkpoint", default=None, help="best.pt of a training run (required except for --fps-test)")
     a.add_argument("--names", default=None, help="class_names.json (default: models/class_names.json)")
     a.add_argument("--camera", type=int, default=0)
+    a.add_argument("--resolution", default="1280x720", type=lambda v: tuple(int(x) for x in v.lower().split("x")),
+                   help="camera resolution to ask for (default 1280x720; if the camera does not give it, the highest 16:9 one it gives)")
     a.add_argument("--video", default=None, help="video file instead of the camera")
     a.add_argument("--mode", choices=["auto", "manual", "whole"], default="auto",
                    help="auto / manual segmentation; whole = the whole video is one sign (video files only)")
