@@ -11,3 +11,5 @@ archive/
 docs/
 __pycache__/
 *.pyc
+game_attempts/
+game_data/

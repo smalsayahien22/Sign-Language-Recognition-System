@@ -36,6 +36,8 @@ async def play(port, expect_word, camera=False):
         out = {}
         m = await until(lambda m: m["type"] == "tick" and m["frame"], 60)
         out["frame_bytes"] = len(m["frame"])
+        m = await until(lambda m: m["type"] == "tick" and m["state"]["ready"]["ok"], 30)       # the position box turns green
+        out["ready"] = m["state"]["ready"]
         await ws.send(json.dumps({"cmd": "select_world", "world": "greetings"}))
         m = await until(lambda m: m["type"] == "tick" and m["state"]["round"], 10)
         out["word"] = m["state"]["round"]["word"]["id"]
@@ -67,20 +69,34 @@ def main():
     first = logic.build_worlds(cfg)[0].words[0].id
     video = None if a.camera else sorted((config.karsl_dir() / "02" / "test" / first).glob("*.mp4"))[0]
     tmp = Path(tempfile.mkdtemp())
-    eng = server.Engine(a.checkpoint, cfg, video=str(video) if video else None, progress_path=tmp / "progress.json")
+    eng = server.Engine(a.checkpoint, cfg, video=str(video) if video else None, progress_path=tmp / "progress.json",
+                        attempts_dir=tmp / "game_attempts")
     import uvicorn
     srv = uvicorn.Server(uvicorn.Config(server.create_app(eng), host="127.0.0.1", port=a.port, log_level="warning"))
     threading.Thread(target=srv.run, daemon=True).start()
     time.sleep(1.5)
     t0 = time.monotonic()
     out = asyncio.run(play(a.port, first, a.camera))
-    print(f"video word {first}; whole cycle took {time.monotonic() - t0:.1f} s (ready {cfg.ready_seconds}s + recording {cfg.attempt_seconds}s per attempt)")
+    print(f"video word {first}; whole cycle took {time.monotonic() - t0:.1f} s (countdown {cfg.countdown_seconds}s + recording {cfg.attempt_seconds}s per attempt)")
     print("preview JPEG (base64) bytes:", out["frame_bytes"], "| phases seen:", [p for p, _ in out["phases"]])
     for k in ("result1", "result2"):
         r = out[k]
         print(k, {x: r[x] for x in ("success", "stars", "points", "sign_found", "segment_frames")}, "| target", r["target"]["en"],
               "| top3", [(t["en"], t["prob"]) for t in r["top3"]], "| round", {x: r["round"][x] for x in ("hearts", "points", "progress")})
     print("refused command:", out["error"])
+    print("position box:", out["ready"])
+    d = out["result1"]["diagnostics"]
+    print("diagnostics:", d)
+    saved = sorted((tmp / "game_attempts").glob("*.npz"))
+    import numpy as np
+    z = np.load(saved[0])
+    print("saved attempts:", [f.name for f in saved], "| keys of the first:", sorted(z.files)[:12], "...",
+          "| target", str(z["target"]), "| frames", len(z["pose"]), "| fps", float(z["fps"]))
+    import urllib.request
+    ref = json.load(urllib.request.urlopen(f"http://127.0.0.1:{a.port}/api/reference/{first}?mode=video"))
+    print("reference:", {k: ref[k] for k in ("mode", "fps", "fallback", "reason", "video_available", "skeleton_available")}, "| frames", len(ref["frames"]))
+    ref2 = json.load(urllib.request.urlopen(f"http://127.0.0.1:{a.port}/api/reference/{first}?mode=skeleton"))
+    print("reference skeleton:", ref2["mode"], len(ref2["frames"]), "frames")
     srv.should_exit = True
     time.sleep(0.5)
 

@@ -1,9 +1,10 @@
+[hidden] { display: none !important; }
 body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; margin: 0; background: #f4f6f8; color: #222; }
 header { display: flex; justify-content: space-between; align-items: center; padding: 8px 20px; background: #2b6cb0; color: #fff; }
 h1 { margin: 0; font-size: 24px; }
 .stats span { margin-inline-start: 16px; }
 #conn.off { color: #fed7d7; } #conn.on { color: #c6f6d5; }
-main { max-width: 760px; margin: 0 auto; padding: 16px; text-align: center; }
+main { max-width: 1000px; margin: 0 auto; padding: 16px; text-align: center; }
 #worlds { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
 .world { background: #fff; border-radius: 8px; padding: 14px; border: 2px solid #cbd5e0; cursor: pointer; }
 .world.locked { opacity: .5; cursor: not-allowed; }
@@ -15,16 +16,39 @@ main { max-width: 760px; margin: 0 auto; padding: 16px; text-align: center; }
 .word { font-size: 56px; font-weight: bold; }
 .word-en { color: #666; }
 .challenge { display: inline-block; background: #d69e2e; color: #fff; border-radius: 12px; padding: 1px 10px; font-size: 14px; }
-.cam-box { position: relative; display: inline-block; background: #000; min-width: 480px; min-height: 360px; }
+.stage { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; align-items: flex-start; }
+.panel { text-align: center; }
+/* الكاميرا */
+.cam-box { position: relative; display: block; margin: 0 auto; background: #000; width: 480px; height: 360px; border: 6px solid #e53e3e; box-sizing: content-box; transition: border-color .15s; }
+.cam-box.ok { border-color: #38a169; }
+.cam-box.rec { border-color: #e53e3e; animation: blink 1s infinite; }
+@keyframes blink { 50% { border-color: #fc8181; } }
 .cam-box img { display: block; background: #000; }
-.timer { position: absolute; top: 8px; right: 8px; font-size: 64px; font-weight: bold; color: #fff; text-shadow: 0 0 6px #000; }
-.phase { position: absolute; bottom: 8px; left: 0; right: 0; color: #fff; font-size: 22px; text-shadow: 0 0 6px #000; }
+.silhouette { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+.pos-msg { position: absolute; top: 6px; left: 0; right: 0; font-size: 22px; font-weight: bold; color: #fff; text-shadow: 0 0 6px #000; }
+.cam-box.bad .pos-msg { color: #fed7d7; } .cam-box.ok .pos-msg { color: #c6f6d5; }
+.overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 150px; font-weight: bold; color: #fff; text-shadow: 0 0 14px #000; background: rgba(0,0,0,.25); }
+.overlay.go { color: #68d391; font-size: 90px; } .overlay.stop { color: #fc8181; font-size: 80px; }
+.rec { position: absolute; bottom: 14px; right: 8px; background: rgba(0,0,0,.6); color: #fff; padding: 2px 10px; border-radius: 12px; font-size: 20px; }
+.dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: #f56565; margin-inline-end: 4px; animation: blink2 1s infinite; }
+@keyframes blink2 { 50% { opacity: .2; } }
+.bar { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: rgba(255,255,255,.3); }
+#bar-fill { height: 100%; width: 0; background: #f56565; }
+.notice { background: #fed7d7; color: #9b2c2c; border-radius: 6px; padding: 4px 10px; margin-top: 6px; }
 .diag { font-size: 12px; color: #777; margin-top: 4px; min-height: 16px; }
+/* المرجع */
+.ref-box { width: 360px; height: 270px; background: #1a202c; display: inline-block; border-radius: 4px; overflow: hidden; }
+.ref-box img { display: block; width: 360px; height: 270px; object-fit: contain; }
+.ref-controls { margin-top: 6px; display: flex; gap: 6px; justify-content: center; }
 button { font-family: inherit; cursor: pointer; }
-button.big { font-size: 24px; padding: 8px 40px; margin: 10px; background: #38a169; color: #fff; border: 0; border-radius: 8px; }
+button.big { display: block; margin: 10px auto; font-size: 24px; padding: 8px 40px; background: #38a169; color: #fff; border: 0; border-radius: 8px; }
 button.big:disabled { background: #a0aec0; cursor: not-allowed; }
 button.small { padding: 4px 10px; }
+button.small.on { background: #bee3f8; }
 .result, .end { background: #fff; border-radius: 8px; padding: 10px; margin-top: 10px; }
 .stars { font-size: 48px; color: #d69e2e; }
 .detail { color: #555; font-size: 14px; margin-top: 4px; }
-.ok { color: #276749; font-weight: bold; font-size: 22px; } .bad { color: #c53030; font-weight: bold; font-size: 22px; }
+.diagpanel { margin-top: 8px; text-align: start; }
+.diagpanel table { border-collapse: collapse; font-size: 13px; width: 100%; }
+.diagpanel td { border-bottom: 1px solid #e2e8f0; padding: 3px 6px; } .diagpanel td:first-child { color: #555; width: 45%; }
+.res-ok { color: #276749; font-weight: bold; font-size: 22px; } .res-bad { color: #c53030; font-weight: bold; font-size: 22px; }

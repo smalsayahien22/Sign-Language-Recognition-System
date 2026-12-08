@@ -36,16 +36,16 @@ def test_words_are_ordered_easy_to_hard_and_challenges_come_last(worlds):
             accs = [x.mean_acc for x in w.words if x.challenge == grp]
             assert accs == sorted(accs, reverse=True)
         for x in w.words:
-            assert x.challenge == any(a < 0.5 for a in diff[x.id]["acc"])
+            assert x.challenge == (x.mean_acc < 0.65)
             assert x.mean_acc == pytest.approx(sum(diff[x.id]["acc"]) / 3, abs=1e-3)
     assert any(x.challenge for w in worlds for x in w.words) and any(not x.challenge for w in worlds for x in w.words)
 
 
 def test_the_challenge_threshold_comes_from_the_config():
     # why: no limit is hard-coded; changing the config changes which words are challenges
-    strict = dataclasses.replace(CFG, challenge_acc_threshold=1.01)    # every word below 101% in some fold
+    strict = dataclasses.replace(CFG, challenge_mean_acc_threshold=1.01)    # every word below 101% on average
     assert all(x.challenge for w in logic.build_worlds(strict) for x in w.words)
-    lax = dataclasses.replace(CFG, challenge_acc_threshold=0.0)
+    lax = dataclasses.replace(CFG, challenge_mean_acc_threshold=0.0)
     assert not any(x.challenge for w in logic.build_worlds(lax) for x in w.words)
 
 
@@ -110,7 +110,8 @@ def test_every_limit_comes_from_the_config():
 
 
 def test_config_file_has_the_agreed_values():
-    assert (CFG.hearts, CFG.attempt_seconds) == (3, 5.0)
+    assert (CFG.hearts, CFG.attempt_seconds, CFG.countdown_seconds) == (3, 5.0, 3.0)
+    assert CFG.challenge_mean_acc_threshold == 0.65
     assert (CFG.three_stars_min_prob, CFG.one_star_top_k) == (0.5, 3)
     assert len(CFG.worlds) == 7
 

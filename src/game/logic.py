@@ -2,8 +2,8 @@
 
 All limits (hearts, seconds, star thresholds, points, unlock rule, worlds) are in game_config.json next to this file.
 The order of the words of a world comes from word_difficulty.json (scripts/make_word_difficulty.py): the mean test accuracy of the
-cnn_transformer without flip over the 3 leave-one-signer-out folds. A word below the challenge threshold in ONE fold or more is a
-"challenge" word and goes to the end of its world.
+cnn_transformer without flip over the 3 leave-one-signer-out folds. A word whose MEAN accuracy over the folds is below the challenge
+threshold is a "challenge" word and goes to the end of its world.
 """
 import json
 import os
@@ -24,24 +24,25 @@ DEFAULT_PROGRESS = ROOT / "game_data" / "progress.json"
 class GameConfig:
     hearts: int = 3
     attempt_seconds: float = 5.0
-    ready_seconds: float = 2.0
+    countdown_seconds: float = 3.0
     three_stars_min_prob: float = 0.5
     one_star_top_k: int = 3
     points: dict = field(default_factory=lambda: {1: 10, 2: 20, 3: 30})
     challenge_multiplier: int = 2
-    challenge_acc_threshold: float = 0.5
+    challenge_mean_acc_threshold: float = 0.65
     unlock_completion_fraction: float = 0.7
+    position: dict = field(default_factory=dict)    # limits of the position box (see readiness.py)
     worlds: tuple = ()          # tuple of dicts: id, name_ar, name_en, ranges [[first, last], ...]
 
 
 def load_config(path=None):
     d = json.loads(Path(path or DEFAULT_CONFIG).read_text(encoding="utf-8"))
     return GameConfig(
-        hearts=int(d["hearts"]), attempt_seconds=float(d["attempt_seconds"]), ready_seconds=float(d.get("ready_seconds", 0)),
+        hearts=int(d["hearts"]), attempt_seconds=float(d["attempt_seconds"]), countdown_seconds=float(d.get("countdown_seconds", 0)),
         three_stars_min_prob=float(d["stars"]["three_stars_min_prob"]), one_star_top_k=int(d["stars"]["one_star_top_k"]),
         points={int(k): int(v) for k, v in d["points"].items()}, challenge_multiplier=int(d["challenge_multiplier"]),
-        challenge_acc_threshold=float(d["challenge_acc_threshold"]),
-        unlock_completion_fraction=float(d["unlock_completion_fraction"]), worlds=tuple(d["worlds"]))
+        challenge_mean_acc_threshold=float(d["challenge_mean_acc_threshold"]),
+        unlock_completion_fraction=float(d["unlock_completion_fraction"]), position=dict(d.get("position", {})), worlds=tuple(d["worlds"]))
 
 
 # ----------------------------------------------------------------------------- words and worlds
@@ -52,7 +53,7 @@ class Word:
     en: str
     mean_acc: float         # mean test accuracy over the folds (0-1)
     fold_acc: tuple         # accuracy in each fold
-    challenge: bool         # below the threshold in at least one fold
+    challenge: bool         # mean accuracy below the threshold
 
 
 @dataclass(frozen=True)
@@ -86,7 +87,7 @@ def build_worlds(cfg, names=None, difficulty=None):
             seen.add(cid)
             d = difficulty["words"][cid]
             words.append(Word(cid, names[cid][0], names[cid][1], float(d["mean_acc"]), tuple(d["acc"]),
-                              any(a < cfg.challenge_acc_threshold for a in d["acc"])))
+                              float(d["mean_acc"]) < cfg.challenge_mean_acc_threshold))
         # easy -> hard by mean accuracy (ties: id); challenge words after all the others, also easy -> hard among themselves
         words.sort(key=lambda x: (x.challenge, -x.mean_acc, x.id))
         worlds.append(World(w["id"], w["name_ar"], w["name_en"], tuple(words)))

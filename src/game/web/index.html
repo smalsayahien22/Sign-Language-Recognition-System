@@ -39,19 +39,42 @@
       <div id="challenge" class="challenge" hidden>تحدّي ×2</div>
     </div>
 
-    <div class="cam-box">
-      <img id="cam" alt="الكاميرا" width="480">
-      <div id="timer" class="timer"></div>
-      <div id="phase" class="phase"></div>
-    </div>
-    <div id="diag" class="diag"></div>
+    <div class="stage">
+      <!-- الكاميرا + صندوق التموضع -->
+      <div class="panel">
+        <div id="cam-box" class="cam-box bad">
+          <img id="cam" alt="الكاميرا" width="480" height="360">
+          <svg id="silhouette" class="silhouette" xmlns="http://www.w3.org/2000/svg"></svg>
+          <div id="pos-msg" class="pos-msg">…</div>
+          <div id="overlay" class="overlay" hidden></div>
+          <div id="rec" class="rec" hidden><span class="dot"></span> تسجيل <span id="rec-left"></span></div>
+          <div id="bar" class="bar" hidden><div id="bar-fill"></div></div>
+        </div>
+        <div id="notice" class="notice" hidden></div>
+        <button id="start" class="big" disabled>ابدأ</button>
+        <div id="diag" class="diag"></div>
+      </div>
 
-    <button id="start" class="big">ابدأ</button>
+      <!-- الإشارة المرجعية -->
+      <div class="panel">
+        <div class="ref-box"><img id="ref" alt="الإشارة المرجعية" width="360"></div>
+        <div class="ref-controls">
+          <button id="ref-mode" class="small">الهيكل بدل الفيديو</button>
+          <button id="ref-restart" class="small">إعادة</button>
+          <button id="ref-slow" class="small">أبطأ ×0.5</button>
+        </div>
+        <div id="ref-info" class="diag"></div>
+      </div>
+    </div>
 
     <div id="result" class="result" hidden>
       <div id="stars" class="stars"></div>
       <div id="result-text"></div>
       <div id="result-detail" class="detail"></div>
+      <details id="diag-panel" class="diagpanel">
+        <summary>لوحة التشخيص</summary>
+        <table id="diag-table"></table>
+      </details>
     </div>
 
     <div id="end" class="end" hidden>

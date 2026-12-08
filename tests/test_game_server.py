@@ -32,6 +32,19 @@ class StubEngine:
     def state_dict(self):
         return dict(phase="idle", time_left=0.0, round=None, total_points=0)
 
+    def config_payload(self):
+        return dict(silhouette=dict(cx=0.5), attempt_seconds=5)
+
+    @property
+    def reference(self):
+        class R:
+            def get(self, word, mode):
+                return dict(mode="skeleton", fps=30.0, frames=[b"\xff\xd8x"], fallback=mode == "video", reason="r")
+
+            def info(self, word):
+                return dict(video_available=False, skeleton_available=True)
+        return R()
+
     def worlds_payload(self):
         return [dict(id="greetings", name_ar="التحيات", words=[])]
 
@@ -48,6 +61,9 @@ def test_http_endpoints_and_websocket_protocol():
         assert client.get("/api/worlds").json()[0]["id"] == "greetings"
         assert client.get("/api/state").json()["phase"] == "idle"
         assert client.get("/static/app.js").status_code == 200
+        assert client.get("/api/config").json()["silhouette"]["cx"] == 0.5
+        ref = client.get("/api/reference/0160?mode=video").json()
+        assert ref["mode"] == "skeleton" and ref["fallback"] is True and len(ref["frames"]) == 1 and ref["skeleton_available"]
         with client.websocket_connect("/ws") as ws:
             tick = ws.receive_json()
             assert tick["type"] == "tick" and tick["state"]["phase"] == "idle" and tick["frame"]      # base64 JPEG
@@ -66,3 +82,45 @@ def test_http_endpoints_and_websocket_protocol():
             assert m["result"] == {"success": True}
         assert eng.commands[0] == {"cmd": "start_attempt", "word": "0289"}
     assert eng.clients == 0 and eng.started is False
+
+
+def test_start_attempt_needs_a_green_position_box_and_a_round():
+    # why: the start button works only when the player is in the right place (the server enforces it, not only the page)
+    import threading
+    from game import logic, readiness
+    cfg = logic.load_config()
+    e = server.Engine.__new__(server.Engine)
+    e.cfg, e.lock, e.round, e.phase, e.notice, e._attempt = cfg, threading.RLock(), None, "idle", None, None
+    e.ready = readiness.Readiness(False, "too_far", readiness.MESSAGES["too_far"])
+    with pytest.raises(RuntimeError):
+        e.start_attempt()                                               # no round
+    e.round = logic.Round(logic.build_worlds(cfg)[0], cfg)
+    with pytest.raises(ValueError, match="قرّب شوي"):
+        e.start_attempt()                                               # red frame
+    assert e.phase == "idle" and e._attempt is None
+    e.ready = readiness.Readiness(True, "ok", readiness.MESSAGES["ok"])
+    e.start_attempt()
+    assert e.phase == "countdown" and e.time_left == cfg.countdown_seconds and e._attempt["stage"] == "countdown"
+    with pytest.raises(RuntimeError):
+        e.start_attempt()                                               # already running
+
+
+def test_the_countdown_is_cancelled_when_the_position_is_lost():
+    import threading
+    from game import logic, readiness
+    cfg = logic.load_config()
+    e = server.Engine.__new__(server.Engine)
+    e.cfg, e.lock, e.round, e.phase, e.notice = cfg, threading.RLock(), logic.Round(logic.build_worlds(cfg)[0], cfg), "idle", None
+    e.ready = readiness.Readiness(True, "ok", "ok")
+    e._attempt = None
+    e.start_attempt()
+    att = e._attempt
+    e._advance_attempt(att, 10.0, {})
+    e._advance_attempt(att, 10.3, {})                                   # still green: counting down
+    assert e.phase == "countdown"
+    e.ready = readiness.Readiness(False, "move_left", readiness.MESSAGES["move_left"])
+    e._advance_attempt(att, 10.5, {})                                   # red for 0 s: not yet
+    assert e.phase == "countdown"
+    e._advance_attempt(att, 11.3, {})                                   # red for 0.8 s >= cancel_after_seconds
+    assert e.phase == "idle" and e._attempt is None and "تحرّك لليسار" in e.notice
+    assert e.round.hearts == cfg.hearts                                 # a cancelled attempt does not cost a heart

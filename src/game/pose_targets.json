@@ -1,0 +1,35 @@
+{
+ "source": "3000 KArSL videos (all persons, random sample)",
+ "frame": "1920x1080",
+ "note": "widths relative to the frame height are the ones used by the game",
+ "shoulder_width_rel_height": {
+  "p5": 0.2034,
+  "p50": 0.2436,
+  "p95": 0.283
+ },
+ "shoulder_width_rel_width": {
+  "p5": 0.1144,
+  "p50": 0.137,
+  "p95": 0.1593
+ },
+ "shoulder_mid_x": {
+  "p5": 0.4656,
+  "p50": 0.5724,
+  "p95": 0.618
+ },
+ "shoulder_mid_y": {
+  "p5": 0.4441,
+  "p50": 0.5351,
+  "p95": 0.6185
+ },
+ "nose_dx_sw": {
+  "p5": -0.2829,
+  "p50": 0.0376,
+  "p95": 0.2886
+ },
+ "nose_dy_sw": {
+  "p5": -0.5987,
+  "p50": -0.4498,
+  "p95": -0.251
+ }
+}

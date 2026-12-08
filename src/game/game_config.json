@@ -1,22 +1,114 @@
 {
   "hearts": 3,
   "attempt_seconds": 5,
-  "ready_seconds": 2,
+  "countdown_seconds": 3,
   "stars": {
     "three_stars_min_prob": 0.5,
     "one_star_top_k": 3
   },
-  "points": {"1": 10, "2": 20, "3": 30},
+  "points": {
+    "1": 10,
+    "2": 20,
+    "3": 30
+  },
   "challenge_multiplier": 2,
-  "challenge_acc_threshold": 0.5,
+  "challenge_mean_acc_threshold": 0.65,
   "unlock_completion_fraction": 0.7,
+  "position": {
+    "width_margin": 0.1,
+    "center_x_target": 0.5,
+    "center_x_tol": 0.12,
+    "center_y_margin": 0.08,
+    "smooth": 0.3,
+    "shoulders_window": 10,
+    "shoulders_min_fraction": 0.8,
+    "cancel_after_seconds": 0.7
+  },
   "worlds": [
-    {"id": "greetings", "name_ar": "التحيات", "name_en": "Greetings", "ranges": [["0289", "0291"], ["0293", "0293"]]},
-    {"id": "family", "name_ar": "العائلة", "name_en": "Family", "ranges": [["0192", "0223"]]},
-    {"id": "verbs", "name_ar": "الأفعال", "name_en": "Verbs", "ranges": [["0160", "0191"]]},
-    {"id": "relations", "name_ar": "العلاقات", "name_en": "Relations", "ranges": [["0292", "0292"], ["0294", "0298"]]},
-    {"id": "places", "name_ar": "الأماكن والاتجاهات", "name_en": "Places and directions", "ranges": [["0273", "0288"]]},
-    {"id": "home", "name_ar": "البيت", "name_en": "Home", "ranges": [["0299", "0310"]]},
-    {"id": "adjectives", "name_ar": "الصفات والمشاعر", "name_en": "Adjectives and feelings", "ranges": [["0224", "0272"]]}
+    {
+      "id": "greetings",
+      "name_ar": "التحيات",
+      "name_en": "Greetings",
+      "ranges": [
+        [
+          "0289",
+          "0291"
+        ],
+        [
+          "0293",
+          "0293"
+        ]
+      ]
+    },
+    {
+      "id": "family",
+      "name_ar": "العائلة",
+      "name_en": "Family",
+      "ranges": [
+        [
+          "0192",
+          "0223"
+        ]
+      ]
+    },
+    {
+      "id": "verbs",
+      "name_ar": "الأفعال",
+      "name_en": "Verbs",
+      "ranges": [
+        [
+          "0160",
+          "0191"
+        ]
+      ]
+    },
+    {
+      "id": "relations",
+      "name_ar": "العلاقات",
+      "name_en": "Relations",
+      "ranges": [
+        [
+          "0292",
+          "0292"
+        ],
+        [
+          "0294",
+          "0298"
+        ]
+      ]
+    },
+    {
+      "id": "places",
+      "name_ar": "الأماكن والاتجاهات",
+      "name_en": "Places and directions",
+      "ranges": [
+        [
+          "0273",
+          "0288"
+        ]
+      ]
+    },
+    {
+      "id": "home",
+      "name_ar": "البيت",
+      "name_en": "Home",
+      "ranges": [
+        [
+          "0299",
+          "0310"
+        ]
+      ]
+    },
+    {
+      "id": "adjectives",
+      "name_ar": "الصفات والمشاعر",
+      "name_en": "Adjectives and feelings",
+      "ranges": [
+        [
+          "0224",
+          "0272"
+        ]
+      ]
+    }
   ]
 }

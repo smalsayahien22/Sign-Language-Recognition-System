@@ -4,16 +4,18 @@
 
 The camera, MediaPipe detection, preparation (hand assignment, normalisation, wrist filter, resampling to 30 fps) and the model are the
 ones of live_demo.py (imported, not copied): live_demo.Detector / FrameGrabber / predict and sign_logic.AutoSegmenter. The game rules
-are in game/logic.py.
+are in game/logic.py, the position box in game/readiness.py, the reference sign in game/reference.py.
 
-An attempt: "ready" countdown (hands relaxed; also used to calibrate the 'raised hand' level) -> "recording" for attempt_seconds ->
-the sign is cut out of the recording (AutoSegmenter; the longest segment, or the whole recording when no sign was found) -> the model
--> logic.evaluate -> Round.submit. The camera is opened only while a page is connected.
+An attempt: the position box must be green -> "start" -> countdown 3-2-1 (hands relaxed; also used to calibrate the 'raised hand' level;
+cancelled when the position is lost) -> recording for attempt_seconds -> the sign is cut out of the recording (AutoSegmenter; the longest
+segment, or the whole recording when no sign was found) -> the model -> logic.evaluate -> Round.submit. Every attempt is saved in
+game_attempts/*.npz (the recording in the format of features_v2 + the requested word + the result). The camera is opened only while a
+page is connected.
 
 WebSocket /ws  server -> page, ~15 times per second: {"type":"tick","frame":<base64 JPEG, mirrored, with the keypoints>,"state":{...}};
-once per attempt: {"type":"result","result":{...}}; on a bad command: {"type":"error","message":...}.
+once per attempt: {"type":"result","result":{...incl. "diagnostics"}}; on a bad command: {"type":"error","message":...}.
 page -> server: {"cmd":"select_world","world":id} | {"cmd":"start_attempt","word":id?} | {"cmd":"restart"} | {"cmd":"abandon"} | {"cmd":"state"}
-HTTP: / (the page), /api/worlds, /api/state.
+HTTP: / (the page), /api/worlds, /api/state, /api/config (position box), /api/reference/{word}?mode=video|skeleton (frames of the reference sign).
 """
 import argparse
 import asyncio
@@ -32,32 +34,45 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
 import live_demo as ld  # noqa: E402
+import prepare_data as pp  # noqa: E402
 import sign_logic as sl  # noqa: E402
-from game import logic  # noqa: E402
+from game import logic, readiness  # noqa: E402
 
 ROOT = HERE.parent.parent
 DEFAULT_CHECKPOINT = ROOT / "outputs" / "runs" / "final_all_persons_cnn_transformer_noflip_n23" / "best.pt"
+DEFAULT_ATTEMPTS = ROOT / "game_attempts"
 WEB = HERE / "web"
 TOP_K = 10
 
 
 class Engine:
     def __init__(self, checkpoint=DEFAULT_CHECKPOINT, cfg=None, camera=0, video=None, dominant_hand="left",
-                 progress_path=None, names_path=None, preview_width=320):
+                 progress_path=None, names_path=None, preview_width=320, attempts_dir=DEFAULT_ATTEMPTS, reference=None):
         self.cfg = cfg or logic.load_config()
         self.names = ld.load_names(names_path)
         self.worlds = logic.build_worlds(self.cfg, {k: list(v) for k, v in self.names.items()})
         self.progress = logic.Progress(progress_path)
         self.model, self.classes = ld.load_model(checkpoint)
         self.camera, self.video, self.flipped, self.preview_width = camera, video, dominant_hand == "right", preview_width
+        self.attempts_dir = Path(attempts_dir) if attempts_dir else None
+        self._reference = reference
         self.lock = threading.RLock()
-        self.round, self.phase, self.time_left = None, "idle", 0.0
+        self.round, self.phase, self.time_left, self.notice = None, "idle", 0.0, None
         self.last_result, self.result_seq = None, 0
         self.jpeg, self.error = None, None
-        self.info = dict(camera_fps=0.0, shoulders=False)
+        self.info = dict(camera_fps=0.0)
+        self.checker = readiness.ReadinessChecker(position=self.cfg.position)
+        self.ready = readiness.Readiness(False, "no_shoulders", readiness.MESSAGES["no_shoulders"])
         self.clients, self._last_client_t = 0, 0.0
         self._attempt, self._recorded, self._stop, self._thread = None, False, False, None
         self.wh = (640, 480)
+
+    @property
+    def reference(self):
+        if self._reference is None:
+            from game import reference
+            self._reference = reference.ReferenceStore()
+        return self._reference
 
     # ------------------------------------------------------------------ commands (called from the page handler)
     def handle(self, msg):
@@ -84,14 +99,17 @@ class Engine:
             raise ValueError(f"unknown world {wid!r}")
         return w
 
+    def _running(self):
+        return self.phase in ("countdown", "recording", "evaluating")
+
     def select_world(self, wid):
-        if self.phase in ("ready", "recording", "evaluating"):
+        if self._running():
             raise RuntimeError("an attempt is running")
         w = self._world(wid)
         if wid not in self.progress.unlocked(self.worlds, self.cfg):
             raise ValueError(f"world {wid!r} is locked")
         self._close_round()
-        self.round, self._recorded, self.phase, self.last_result = logic.Round(w, self.cfg), False, "idle", None
+        self.round, self._recorded, self.phase, self.last_result, self.notice = logic.Round(w, self.cfg), False, "idle", None, None
 
     def restart(self):
         if self.round is None:
@@ -99,23 +117,26 @@ class Engine:
         self.select_world(self.round.world.id)
 
     def abandon(self):
-        if self.phase in ("ready", "recording", "evaluating"):
-            self._attempt, self.phase = None, "idle"
+        self._attempt = None
         self._close_round()
-        self.round, self.phase, self.last_result = None, "idle", None
+        self.round, self.phase, self.last_result, self.notice = None, "idle", None, None
 
     def start_attempt(self, word=None):
         if self.round is None or self.round.status != "playing":
             raise RuntimeError("no round in progress")
-        if self.phase in ("ready", "recording", "evaluating"):
+        if self._running():
             raise RuntimeError("an attempt is already running")
         if word is not None and word != self.round.current_word.id:
             raise ValueError(f"the current word is {self.round.current_word.id}, not {word}")
-        self._attempt = dict(stage="ready", t0=None, t1=None, ready=[], frames=[], word=self.round.current_word)
-        self.phase = "ready" if self.cfg.ready_seconds > 0 else "recording"
-        self.time_left = self.cfg.ready_seconds or self.cfg.attempt_seconds
-        if self.cfg.ready_seconds <= 0:
-            self._attempt["stage"] = "recording"
+        if not self.ready.ok:
+            raise ValueError(f"الوضعية مش جاهزة: {self.ready.message}")
+        self.notice = None
+        self._attempt = dict(stage="countdown", t0=None, t1=None, ready=[], frames=[], word=self.round.current_word, bad_since=None,
+                             ready_at_start=self.ready.to_dict())
+        self.phase = "countdown"
+        self.time_left = self.cfg.countdown_seconds
+        if self.cfg.countdown_seconds <= 0:
+            self._attempt["stage"], self.phase, self.time_left = "recording", "recording", self.cfg.attempt_seconds
 
     def _close_round(self):
         """Save the progress of a finished or abandoned round once."""
@@ -128,9 +149,14 @@ class Engine:
     def state_dict(self):
         with self.lock:
             r = self.round
-            return dict(phase=self.phase, time_left=round(max(self.time_left, 0.0), 1), attempt_seconds=self.cfg.attempt_seconds,
+            return dict(phase=self.phase, time_left=round(max(self.time_left, 0.0), 2), attempt_seconds=self.cfg.attempt_seconds,
+                        countdown_seconds=self.cfg.countdown_seconds, ready=self.ready.to_dict(), notice=self.notice,
                         round=r.to_dict() if r else None, total_points=self.progress.data["total_points"],
-                        camera_fps=round(self.info["camera_fps"], 1), shoulders=self.info["shoulders"], error=self.error)
+                        camera_fps=round(self.info["camera_fps"], 1), error=self.error)
+
+    def config_payload(self):
+        return dict(silhouette=self.checker.silhouette, attempt_seconds=self.cfg.attempt_seconds,
+                    countdown_seconds=self.cfg.countdown_seconds, messages=readiness.MESSAGES)
 
     def worlds_payload(self):
         with self.lock:
@@ -140,30 +166,32 @@ class Engine:
                          words=[dict(id=x.id, ar=x.ar, en=x.en, challenge=x.challenge, acc=round(x.mean_acc, 3),
                                      best_stars=self.progress.data["best_stars"].get(x.id, 0)) for x in w.words]) for w in self.worlds]
 
-    def _result_dict(self, res, top, seg_frames, found_sign):
+    def _result_dict(self, res, top, diagnostics, saved):
         nm = lambda c: dict(id=c, ar=self.names.get(c, (c, c))[0], en=self.names.get(c, (c, c))[1]) if c else None
         return dict(success=res.success, stars=res.stars, points=res.points, challenge=res.challenge, target=nm(res.target),
                     predicted=nm(res.predicted), target_prob=round(res.target_prob, 4), target_rank=res.target_rank,
                     nearest_wrong=nm(res.nearest_wrong), nearest_wrong_prob=round(res.nearest_wrong_prob, 4),
                     top3=[dict(**nm(c), prob=round(p, 4)) for c, p in (top or [])[:3]],
-                    sign_found=found_sign, segment_frames=seg_frames, round=self.round.to_dict())
+                    sign_found=diagnostics["sign_found"], segment_frames=diagnostics["segment_frames"], diagnostics=diagnostics,
+                    saved_as=saved, round=self.round.to_dict())
 
     # ------------------------------------------------------------------ attempt processing (camera thread)
     def _calibrated_level(self, ready_frames):
         frames = ready_frames[-45:]
+        default = sl.AutoParams().raise_level
         if len(frames) < 20:
-            return sl.AutoParams().raise_level
-        cal, prev, prev_t, level = sl.RestCalibrator(n_frames=len(frames)), None, None, None
+            return default
+        cal, level = sl.RestCalibrator(n_frames=len(frames)), None
         cal.start()
         for f in frames:
             drop = sl.motion_signal(f["pose"], f["hands"], f["found"], self.wh)[0] if f["pose_found"] else np.full(2, np.nan)
             level = cal.push(drop) or level
-        default = sl.AutoParams().raise_level
         # the hands were already up during the countdown (level would be nonsense): use the default
         return level if level is not None and 0.4 <= level <= 1.2 else default
 
     def _cut(self, frames, raise_level):
-        """The sign inside the recording: the longest segment of the automatic segmentation, else the whole recording."""
+        """The sign inside the recording: the longest segment of the automatic segmentation, else the whole recording.
+        Returns (segment frames, found, start index, end index)."""
         seg_obj, prev, prev_t, segs = sl.AutoSegmenter(sl.AutoParams(raise_level=raise_level)), None, None, []
         for f in frames:
             if f["pose_found"]:
@@ -178,31 +206,81 @@ class Engine:
         tail = seg_obj.flush()
         if tail:
             segs.append(tail)
-        return (max(segs, key=len), True) if segs else (frames, False)
+        if not segs:
+            return frames, False, 0, len(frames)
+        best = max(segs, key=len)
+        i0 = next(i for i, f in enumerate(frames) if f is best[0])
+        return best, True, i0, i0 + len(best)
+
+    def _diagnostics(self, frames, seg, found, i0, i1, raw_seg):
+        """Numbers for the diagnostics panel of the page."""
+        ts = np.array([f["t"] for f in frames])
+        rec_fps = (len(ts) - 1) / (ts[-1] - ts[0]) if len(ts) > 1 and ts[-1] > ts[0] else 0.0
+        det = dict(left=0.0, right=0.0)
+        if raw_seg is not None:
+            s = pp.preprocess_arrays(raw_seg["pose"], raw_seg["hands"], raw_seg["hand_found"], raw_seg["frame_wh"], raw_seg["pose_found"],
+                                     raw_seg["hand_label"], timestamps=raw_seg.get("timestamps"))
+            if s is not None:
+                det = dict(left=float(s["found_assigned"][:, 0].mean() * 100), right=float(s["found_assigned"][:, 1].mean() * 100))
+        sh = float(np.mean([f.get("sh_ok", False) for f in frames]) * 100) if frames else 0.0
+        return dict(frames_recorded=len(frames), segment_frames=len(seg), segment_start=i0, segment_end=i1, sign_found=bool(found),
+                    fps=round(rec_fps, 1), camera_fps=round(self.info["camera_fps"], 1), hand_detection_left=round(det["left"], 1),
+                    hand_detection_right=round(det["right"], 1), shoulders_visible_pct=round(sh, 1), shoulders_stayed_visible=sh >= 95.0,
+                    raise_level=None)
+
+    def _save_attempt(self, word, frames, result_dict, diagnostics, att):
+        if self.attempts_dir is None or len(frames) < 2:
+            return None
+        self.attempts_dir.mkdir(parents=True, exist_ok=True)
+        f = self.attempts_dir / f"{time.strftime('%Y%m%d_%H%M%S')}_{word.id}_{'ok' if result_dict['success'] else 'fail'}.npz"
+        raw = sl.stack_frames(frames, self.wh, 30.0)
+        np.savez_compressed(f, **raw, target=np.array(word.id), result=np.array(json.dumps(result_dict, ensure_ascii=False)),
+                            diagnostics=np.array(json.dumps(diagnostics)), ready_at_start=np.array(json.dumps(att["ready_at_start"])),
+                            segment=np.array([diagnostics["segment_start"], diagnostics["segment_end"]]),
+                            settings=np.array(json.dumps(dict(source="game", input_flipped_before_mediapipe=self.flipped,
+                                                              frame_wh=list(self.wh), format="features_v2 (+timestamps)"))))
+        return f.name
 
     def _finish_attempt(self, att):
         word, frames = att["word"], att["frames"]
         level = self._calibrated_level(att["ready"])
-        seg, found = self._cut(frames, level)
-        top = None
+        seg, found, i0, i1 = self._cut(frames, level)
+        top, raw_seg = None, None
         if len(seg) >= 2:
-            top = ld.predict(self.model, self.classes, sl.stack_frames(seg, self.wh, 30.0), TOP_K)
+            raw_seg = sl.stack_frames(seg, self.wh, 30.0)
+            top = ld.predict(self.model, self.classes, raw_seg, TOP_K)
         res = logic.evaluate(top or [], word.id, self.cfg, word.challenge)
+        diag = self._diagnostics(frames, seg, found, i0, i1, raw_seg)
+        diag["raise_level"] = round(level, 2)
         with self.lock:
             self.round.submit(res)
             if self.round.status != "playing":
                 self._close_round()
-            self.last_result = self._result_dict(res, top, len(seg), found)
+            rd = self._result_dict(res, top, diag, None)
+        rd["saved_as"] = self._save_attempt(word, frames, rd, diag, att)
+        with self.lock:
+            self.last_result = rd
             self.result_seq += 1
             self._attempt, self.phase, self.time_left = None, "result", 0.0
 
+    def _cancel(self, att, why):
+        with self.lock:
+            self._attempt, self.phase, self.time_left = None, "idle", 0.0
+            self.notice = f"انلغت المحاولة: {why}"
+
     def _advance_attempt(self, att, ts, fr):
         cfg = self.cfg
-        if att["stage"] == "ready":
+        if att["stage"] == "countdown":
             att["t0"] = ts if att["t0"] is None else att["t0"]
             att["ready"].append(fr)
-            self.time_left = cfg.ready_seconds - (ts - att["t0"])
-            if ts - att["t0"] >= cfg.ready_seconds:
+            self.time_left = cfg.countdown_seconds - (ts - att["t0"])
+            if self.ready.ok:                                           # the position was lost for too long: cancel
+                att["bad_since"] = None
+            else:
+                att["bad_since"] = ts if att["bad_since"] is None else att["bad_since"]
+                if ts - att["bad_since"] >= cfg.position.get("cancel_after_seconds", 0.7):
+                    return self._cancel(att, self.ready.message)
+            if ts - att["t0"] >= cfg.countdown_seconds:
                 att["stage"], att["t1"] = "recording", ts
                 with self.lock:
                     self.phase, self.time_left = "recording", cfg.attempt_seconds
@@ -259,7 +337,6 @@ class Engine:
                 ok, f = cap.read()
                 if not ok:
                     cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-                    t0, n = time.monotonic() - n / fps, n          # keep the clock running, the video starts again
                     continue
                 n += 1
                 wait = t0 + n / fps - time.monotonic()
@@ -282,12 +359,25 @@ class Engine:
             finally:
                 grab.stop()
 
+    def _update_ready(self, fr):
+        ok_sh, sh_px = ld.shoulder_info(fr, self.wh)
+        W, H = self.wh
+        fr["sh_ok"] = ok_sh
+        if ok_sh:
+            P = fr["pose"]
+            cx_raw = float((P[sl.L_SH, 0] + P[sl.R_SH, 0]) / 2)
+            cy = float((P[sl.L_SH, 1] + P[sl.R_SH, 1]) / 2)
+            self.ready = self.checker.update(True, sh_px / H, 1.0 - cx_raw, cy, sh_px / W)       # displayed x = mirrored
+        else:
+            self.ready = self.checker.update(False)
+
     def _stream(self):
         cap = cv2.VideoCapture(self.video if self.video else self.camera)
         if not cap.isOpened():
             raise RuntimeError("cannot open the camera" if not self.video else f"cannot open {self.video}")
         self.wh = (int(cap.get(3)), int(cap.get(4)))
         det = ld.Detector()
+        self.checker.reset()
         try:
             for ts, raw in self._frames(cap):
                 if not self._wanted() or self._stop:
@@ -296,7 +386,7 @@ class Engine:
                     continue
                 fr = det(cv2.flip(raw, 1) if self.flipped else raw, ts * 1000.0)
                 fr["t"] = ts
-                self.info["shoulders"] = ld.shoulder_info(fr, self.wh)[0]
+                self._update_ready(fr)
                 img = raw.copy()
                 ld.draw_skeleton(img, fr, self.flipped)
                 img = cv2.flip(img, 1)                              # mirror view for the player
@@ -312,6 +402,7 @@ class Engine:
             det.close()
             cap.release()
             self.jpeg = None
+            self.ready = readiness.Readiness(False, "no_shoulders", readiness.MESSAGES["no_shoulders"])
 
 
 # ----------------------------------------------------------------------------- web app
@@ -339,6 +430,19 @@ def create_app(engine):
     @app.get("/api/state")
     def state():
         return engine.state_dict()
+
+    @app.get("/api/config")
+    def config_():
+        return engine.config_payload()
+
+    @app.get("/api/reference/{word}")
+    def reference(word: str, mode: str = "video"):
+        """Frames (base64 JPEG, mirrored) of the reference sign: mode video (face blurred) or skeleton; the video falls back to the skeleton."""
+        r = engine.reference.get(word, mode if mode in ("video", "skeleton") else "video")
+        info = engine.reference.info(word)
+        return dict(word=word, mode=r["mode"], fps=r["fps"], fallback=r["fallback"], reason=r["reason"],
+                    video_available=info["video_available"], skeleton_available=info["skeleton_available"],
+                    frames=[base64.b64encode(f).decode() for f in r["frames"]])
 
     @app.websocket("/ws")
     async def ws(sock: WebSocket):
@@ -384,12 +488,14 @@ def add_engine_args(a):
     a.add_argument("--dominant-hand", choices=["left", "right"], default="left",
                    help="the dataset signers move mostly the LEFT hand; right = flip the frame before MediaPipe")
     a.add_argument("--progress", default=None, help="progress file (default game_data/progress.json)")
+    a.add_argument("--attempts", default=str(DEFAULT_ATTEMPTS), help="folder where every attempt is saved (default game_attempts/)")
     a.add_argument("--port", type=int, default=8765)
     return a
 
 
 def make_engine(args):
-    return Engine(args.checkpoint, camera=args.camera, video=args.video, dominant_hand=args.dominant_hand, progress_path=args.progress)
+    return Engine(args.checkpoint, camera=args.camera, video=args.video, dominant_hand=args.dominant_hand, progress_path=args.progress,
+                  attempts_dir=args.attempts)
 
 
 if __name__ == "__main__":

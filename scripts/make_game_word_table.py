@@ -13,7 +13,7 @@ cfg = logic.load_config()
 L = ["# إشارتي: ترتيب الكلمات بكل عالم", "",
      "مولَّد بـ `scripts/make_game_word_table.py` من `src/game/word_difficulty.json` (دقة الـ test لـ cnn_transformer بدون flip على الشخص الغائب، "
      "fold 01 / 02 / 03) و`src/game/game_config.json`. الترتيب من الأسهل للأصعب حسب **متوسط** الدقة؛ الكلمة **تحدّي** إذا دقتها أقل من "
-     f"{int(cfg.challenge_acc_threshold * 100)}% بـ fold أو أكثر، وتكون بآخر العالم. "
+     f"{int(cfg.challenge_mean_acc_threshold * 100)}% (متوسط الـ 3 folds)، وتكون بآخر العالم. "
      "ملاحظة: fold 03 فيه 8 فيديوهات اختبار لأغلب الكلمات، فدقته بقفزات 12.5%.", ""]
 for w in logic.build_worlds(cfg):
     n_ch = sum(x.challenge for x in w.words)
