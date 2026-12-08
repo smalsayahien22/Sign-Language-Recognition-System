@@ -215,7 +215,8 @@ def main():
     ax.set_xticks(range(len(cols) + 2))
     ax.set_xticklabels([f"{lab_fn(c)} ({classes[c]})" for c in cols] + ["(the word itself)", "other words"], rotation=90, fontsize=9)
     ax.set_yticks(range(len(sel)))
-    ax.set_yticklabels([f"{lab_fn(c)} ({classes[c]}) - {acc[c]:.0%}" for c in sel], fontsize=9)
+    # two lines: mixing Arabic, digits and "%" in one line makes the bidi algorithm print "%0" reversed
+    ax.set_yticklabels([f"{lab_fn(c)} ({classes[c]}){chr(10)}acc {acc[c]:.0%}" for c in sel], fontsize=8)
     ax.set_xlabel("predicted as"); ax.set_ylabel("true word (test accuracy)")
     ax.set_title(f"Where the {K} weakest words go - {run.name}" + chr(10) + "cells = video counts, colour = row share")
     fig.colorbar(im, fraction=0.04); fig.savefig(out / "confusion_worst15.png", dpi=130, bbox_inches="tight"); plt.close(fig)

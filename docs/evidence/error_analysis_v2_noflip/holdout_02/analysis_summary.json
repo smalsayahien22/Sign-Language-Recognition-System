@@ -1,0 +1,25 @@
+{
+ "run": "holdout_02_cnn_transformer_noflip_s0",
+ "heldout": [
+  "02"
+ ],
+ "overall_top1": 0.7360052562417871,
+ "worst15_mean_acc": 0.0889567527059203,
+ "median_word_acc": 0.8627450980392157,
+ "words_below_50pct": 34,
+ "verdicts_worst15": {
+  "person-specific": 12,
+  "both": 2,
+  "unclear": 1
+ },
+ "verdicts_all_zero": {
+  "both": 1,
+  "person-specific": 2,
+  "unclear": 1
+ },
+ "n_zero_acc_words": 4,
+ "template_top1": 0.4215505913272011,
+ "val_top1": 0.9967679379444085,
+ "median_heldout_drift": 9.816591262817383,
+ "median_train_persons_distance": 10.46391487121582
+}
