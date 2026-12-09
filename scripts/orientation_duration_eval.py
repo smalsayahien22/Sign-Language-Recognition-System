@@ -1,5 +1,5 @@
-"""Measures the automatic orientation (a) and the duration normalisation (b) of the game: correct acceptance and false acceptance in 4 cases:
-none / (a) alone / (b) alone / (a)+(b).
+"""Measures the automatic orientation (a) and the duration normalisation (b) of the game: correct acceptance and false acceptance in 5 cases (loose (a) = the higher probability; strict (a') = the mirrored orientation only if the requested word is its top-1):
+none / (a) loose / (a') strict / (b) / (a')+(b).
 
   python scripts/orientation_duration_eval.py [--out docs/evidence/orientation_duration.md] [--every 1] [--skip-dataset]
 
@@ -24,7 +24,7 @@ import prepare_data as pp  # noqa: E402
 from game import logic, variants as vr  # noqa: E402
 from models import build_model  # noqa: E402
 
-CASES = [("none", False, False), ("(a) orientation", True, False), ("(b) duration", False, True), ("(a)+(b)", True, True)]
+CASES = [("none", None, False), ("(a) loose", "loose", False), ("(a') strict", "strict", False), ("(b) duration", None, True), ("(a')+(b)", "strict", True)]
 FOLDS = ("01", "02", "03")
 
 
@@ -53,7 +53,10 @@ def accepted_vector(P, auto, st):
     rank[np.arange(2)[:, None], order] = np.arange(1, C + 1)[None, :]
     use = np.zeros(C, int)
     if auto:
-        use = np.where(~st.side & (P[1] > P[0]), 1, 0)
+        better = ~st.side & (P[1] > P[0])
+        if auto == "strict":
+            better &= rank[1] == 1                       # the mirrored orientation only if the requested word is its top-1
+        use = np.where(better, 1, 0)
     r = rank[use, np.arange(C)]
     p = P[use, np.arange(C)]
     return stars_of(r, p, st.cfg) > 0, r == 1, use == 1

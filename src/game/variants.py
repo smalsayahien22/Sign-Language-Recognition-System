@@ -56,6 +56,7 @@ class Variants:
     def __init__(self, orientation=None, duration=None, lengths=None):
         o, d = orientation or {}, duration or {}
         self.auto_orientation = bool(o.get("auto", False))
+        self.strict = bool(o.get("strict", True))        # the mirrored orientation is taken only if the requested word is its top-1
         self.side = expand_words(o.get("side_words"))
         self.normalize = bool(d.get("normalize", False))
         self.lengths = lengths if lengths is not None else (load_lengths(d.get("file")) if self.normalize else {})
@@ -66,6 +67,14 @@ class Variants:
     def orientations(self, word):
         """Orientations tried for the requested word."""
         return ("asis", "mirror") if self.auto_orientation and word not in self.side else ("asis",)
+
+    def pick(self, P, k):
+        """Index of the orientation to use for the requested class index k. P: (n orientations, C) as played first.
+        Loose: the orientation with the higher probability of the word. Strict (default): the mirrored one only if it has the higher probability
+        AND the word is its top-1; otherwise the result as played."""
+        if len(P) < 2 or P[1, k] <= P[0, k]:
+            return 0
+        return 1 if (not self.strict or int(np.argmax(P[1])) == k) else 0
 
     def classify(self, model, s, word):
         """s: preprocessed sample of the cut sign. Returns (probabilities (C,), info dict) for the requested word."""

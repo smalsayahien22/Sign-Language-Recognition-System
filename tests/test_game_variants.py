@@ -71,3 +71,13 @@ def test_classify_picks_the_orientation_and_warps(tmp_path):
     v2 = vr.Variants({"auto": False}, {"normalize": False})
     P2, o2, i2 = v2.classify(Tiny(), s, "1")
     assert o2 == ("asis",) and P2.shape == (1, 3) and i2["warped_to"] is None
+
+
+def test_pick_strict_needs_the_word_top1_in_the_mirrored_orientation():
+    P = np.array([[0.30, 0.40, 0.30],            # as played: class 0 has 0.30
+                  [0.35, 0.50, 0.15]])           # mirrored: class 0 has 0.35 (higher) but class 1 is the top-1
+    strict, loose = vr.Variants({"auto": True, "strict": True}), vr.Variants({"auto": True, "strict": False})
+    assert loose.pick(P, 0) == 1 and strict.pick(P, 0) == 0          # the mirrored one is better for class 0 but class 0 is not its top-1
+    P2 = np.array([[0.20, 0.40, 0.40], [0.60, 0.30, 0.10]])
+    assert strict.pick(P2, 0) == 1 and loose.pick(P2, 0) == 1        # mirrored: class 0 is the top-1 and higher
+    assert strict.pick(P2, 1) == 0 and strict.pick(P2[:1], 0) == 0   # lower in the mirrored one / only one orientation

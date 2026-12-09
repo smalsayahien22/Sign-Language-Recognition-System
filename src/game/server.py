@@ -228,7 +228,7 @@ class Engine:
             return None, info
         P, orients, vi = v.classify(self.model, s, word)
         k = self.classes.index(word)
-        pick = int(np.argmax(P[:, k]))
+        pick = v.pick(P, k)
         p = P[pick]
         top_i = np.argsort(-p)[:TOP_K]
         info.update(orientation=("side" if v.auto_orientation and word in v.side else orients[pick]), warped_to=vi["warped_to"], p_as_played=round(float(P[0, k]), 4),
