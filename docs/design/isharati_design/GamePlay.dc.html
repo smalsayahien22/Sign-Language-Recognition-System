@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>إشارتي - شاشة اللعب</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Bhaijaan+2:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#2A1A6E}
+a{color:#FFC93C;text-decoration:none}
+button{font-family:inherit;cursor:pointer;border:none}
+@keyframes shake{0%,100%{transform:translateX(0) rotate(0)}20%{transform:translateX(-6px) rotate(-12deg)}40%{transform:translateX(6px) rotate(10deg)}60%{transform:translateX(-4px) rotate(-6deg)}80%{transform:translateX(3px)}}
+@keyframes pop{0%{transform:scale(.4);opacity:0}70%{transform:scale(1.15);opacity:1}100%{transform:scale(1)}}
+@keyframes fall{0%{transform:translateY(-40px) rotate(0);opacity:1}100%{transform:translateY(420px) rotate(540deg);opacity:0}}
+@keyframes eat{0%,100%{transform:translate(0,0)}50%{transform:translate(-26px,-58px)}}
+@keyframes beat{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
+.shake{animation:shake .6s ease-in-out 2}.pop{animation:pop .45s ease-out both}
+.fall{animation:fall 1.6s ease-in forwards}.eat{animation:eat 1.6s ease-in-out infinite}.beat{animation:beat .9s ease-in-out infinite}
+.btn3d{transition:transform .08s}.btn3d:active{transform:translateY(5px)}
+</style>
+</helmet>
+<div dir="rtl" style="min-height: 100vh; box-sizing: border-box; font-family: 'Baloo Bhaijaan 2', system-ui, sans-serif; color: #FFFFFF; background: #2A1A6E; display: flex; flex-direction: column">
+<header style="display: flex; align-items: center; gap: 20px; padding: 16px 36px; flex-wrap: wrap">
+<a href="GameLevels.dc.html" aria-label="رجوع للخريطة" style="width: 48px; height: 48px; border-radius: 14px; background: #3D2A93; display: flex; align-items: center; justify-content: center; color: #FFFFFF"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+<div style="flex: 1 1 200px; display: flex; gap: 6px" role="img" aria-label="{{progressLabel}}">
+<sc-for list="{{segments}}" as="s" hint-placeholder-count="5"><div style="{{s.style}}"></div></sc-for>
+</div>
+<div style="display: flex; gap: 2px" role="img" aria-label="{{heartsLabel}}">
+<sc-for list="{{hearts}}" as="h" hint-placeholder-count="7">
+<sc-if value="{{h.full}}" hint-placeholder-val="{{ true }}"><svg width="30" height="30" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.5-9.3C1 7.9 3.4 4.5 7 4.5c2 0 3.6 1.1 5 3 1.4-1.9 3-3 5-3 3.6 0 6 3.4 4.5 7.2C19.5 16.4 12 21 12 21z" fill="#FF4D5E"/></svg></sc-if>
+<sc-if value="{{h.broken}}" hint-placeholder-val="{{ false }}"><svg class="{{h.cls}}" width="30" height="30" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 7l-1.4 3.4 2.4 1.6-1.5 4L11.6 20C8.6 18 3.8 14.6 2.5 11.7 1 7.9 3.4 4.5 7 4.5c1.6 0 2.9.8 4 2.5z" fill="#5B47B8"/><path d="M13.2 7.2C14.3 5.4 15.5 4.5 17 4.5c3.6 0 6 3.4 4.5 7.2-1.2 2.9-5.6 6.1-8.6 8.1l1.3-4.3-2.4-1.7z" fill="#5B47B8"/></svg></sc-if>
+</sc-for>
+</div>
+<span style="display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: #3D2A93; font-size: 20px; font-weight: 800"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z" fill="#FFC93C"/></svg>{{score}}</span>
+</header>
+
+<main style="flex: 1; width: 100%; max-width: 1240px; margin: 0 auto; box-sizing: border-box; padding: 4px 36px 28px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; align-items: baseline; justify-content: center; gap: 14px">
+<span style="font-size: 20px; color: #D9D1FF">اعمل إشارة</span>
+<span style="font-size: 56px; font-weight: 800; color: #FFC93C; line-height: 1">{{word}}</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 20px">
+<section style="flex: 1 1 320px; min-width: 0; border-radius: 24px; background: #FFF6E5; color: #2A1A6E; padding: 18px; display: flex; flex-direction: column; gap: 12px">
+<span style="font-size: 18px; font-weight: 800">شوف وقلّد</span>
+<div style="height: 300px; border-radius: 18px; background: #FFE9BF; display: flex; align-items: center; justify-content: center">
+<svg width="260" height="290" viewBox="0 0 260 290" role="img" aria-label="شخصية إشارتي بتعمل إشارة {{word}}">
+<rect x="70" y="160" width="120" height="130" rx="48" fill="#FF4D5E"/>
+<circle cx="130" cy="100" r="58" fill="#FFD9B8"/>
+<path d="M74 92c0-38 26-58 56-58s56 20 56 58c-16-16-34-24-56-24s-40 8-56 24z" fill="#2A1A6E"/>
+<circle cx="110" cy="104" r="7" fill="#1E1B3A"/><circle cx="150" cy="104" r="7" fill="#1E1B3A"/>
+<circle cx="96" cy="126" r="8" fill="#FF9AA5" opacity=".6"/><circle cx="164" cy="126" r="8" fill="#FF9AA5" opacity=".6"/>
+<ellipse cx="130" cy="134" rx="10" ry="8" fill="#9E3B2E"/>
+<path d="M84 190c-24 22-28 56-14 86" fill="none" stroke="#FFD9B8" stroke-width="20" stroke-linecap="round"/>
+<g class="{{animCls}}"><path d="M176 190c24 10 34 30 30 56" fill="none" stroke="#FFD9B8" stroke-width="20" stroke-linecap="round"/><circle cx="204" cy="196" r="16" fill="#FFD9B8" stroke="#E8B48C" stroke-width="2"/></g>
+</svg>
+</div>
+<div style="display: flex; gap: 10px">
+<button class="btn3d" style="flex: 1; height: 48px; border-radius: 14px; background: #2A1A6E; color: #FFFFFF; font-size: 17px; font-weight: 700; box-shadow: 0 4px 0 #160C45">إعادة</button>
+<button class="btn3d" style="flex: 1; height: 48px; border-radius: 14px; background: #FFFFFF; color: #2A1A6E; font-size: 17px; font-weight: 700; box-shadow: 0 4px 0 #E0D3B4">أبطأ ×0.5</button>
+</div>
+</section>
+
+<section style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+<div style="position: relative; width: 100%; aspect-ratio: 16 / 9.6; border-radius: 24px; overflow: hidden; background: #120A33; border: 4px solid {{frameColor}}">
+<svg viewBox="0 0 640 384" style="position: absolute; inset: 0; width: 100%; height: 100%" aria-hidden="true">
+<circle cx="320" cy="130" r="46" fill="none" stroke="#3D2A93" stroke-width="3"/>
+<g stroke="#7CF2D0" stroke-width="3" stroke-linecap="round" fill="none"><path d="M240 222 L400 222"/><path d="M240 222 L212 310 L240 380"/><path d="M400 222 L436 188 L360 160"/></g>
+<g fill="#FFC93C"><circle cx="360" cy="160" r="4"/><circle cx="350" cy="148" r="3.5"/><circle cx="344" cy="140" r="3.5"/><circle cx="362" cy="142" r="3.5"/><circle cx="372" cy="146" r="3.5"/></g>
+<g fill="#7CF2D0"><circle cx="240" cy="222" r="5"/><circle cx="400" cy="222" r="5"/><circle cx="436" cy="188" r="5"/><circle cx="212" cy="310" r="5"/></g>
+</svg>
+<sc-if value="{{isReady}}" hint-placeholder-val="{{ true }}"><div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center"><span style="padding: 10px 20px; border-radius: 16px; background: #2A1A6E; font-size: 20px; font-weight: 700">اضغط ابدأ وقلّد الإشارة</span></div></sc-if>
+<sc-if value="{{isRec}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center"><span class="beat" style="width: 120px; height: 120px; border-radius: 50%; background: #FF4D5E; display: flex; align-items: center; justify-content: center; font-size: 64px; font-weight: 800">{{count}}</span></div></sc-if>
+<sc-if value="{{isJudge}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center"><span style="padding: 10px 20px; border-radius: 16px; background: #2A1A6E; font-size: 22px; font-weight: 700">عم نقيّم إشارتك…</span></div></sc-if>
+<sc-if value="{{isCorrect}}" hint-placeholder-val="{{ false }}">
+<sc-for list="{{confetti}}" as="c" hint-placeholder-count="14"><span class="fall" style="{{c.style}}"></span></sc-for>
+<div class="pop" style="position: absolute; inset-inline: 24px; bottom: 22px; padding: 16px 20px; border-radius: 20px; background: #2BB673; color: #0E3B24; display: flex; align-items: center; gap: 14px">
+<svg width="46" height="46" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#FFFFFF"/><path d="M7 12.5l3.2 3.2L17.5 8.5" fill="none" stroke="#1A7A4B" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<div style="display: flex; flex-direction: column"><span style="font-size: 26px; font-weight: 800">برافو! إشارة صحيحة</span><span style="font-size: 17px; font-weight: 600">★★★ · +40 نجمة</span></div>
+</div>
+</sc-if>
+<sc-if value="{{isWrong}}" hint-placeholder-val="{{ false }}">
+<div class="pop" style="position: absolute; inset-inline: 24px; bottom: 22px; padding: 16px 20px; border-radius: 20px; background: #FFFFFF; color: #2A1A6E; display: flex; align-items: center; gap: 14px">
+<svg class="shake" width="46" height="46" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 7l-1.4 3.4 2.4 1.6-1.5 4L11.6 20C8.6 18 3.8 14.6 2.5 11.7 1 7.9 3.4 4.5 7 4.5c1.6 0 2.9.8 4 2.5z" fill="#FF4D5E"/><path d="M13.2 7.2C14.3 5.4 15.5 4.5 17 4.5c3.6 0 6 3.4 4.5 7.2-1.2 2.9-5.6 6.1-8.6 8.1l1.3-4.3-2.4-1.7z" fill="#FF4D5E"/></svg>
+<div style="display: flex; flex-direction: column"><span style="font-size: 26px; font-weight: 800; color: #C2183A">كراك! انكسر قلب</span><span style="font-size: 17px; font-weight: 600">حركتك كانت أقرب لإشارة "{{near}}". شوفها كمان مرة.</span></div>
+</div>
+</sc-if>
+</div>
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap">
+<span style="font-size: 15px; color: #A99BE6">نموذج تجريبي: النتيجة هون محاكاة، والتقييم الحقيقي من المودل</span>
+<sc-if value="{{showStart}}" hint-placeholder-val="{{ true }}"><button onClick="{{start}}" class="btn3d" style="height: 60px; padding: 0 36px; border-radius: 18px; background: #FFC93C; color: #2A1A6E; font-size: 22px; font-weight: 800; box-shadow: 0 6px 0 #C98F00">{{startLabel}}</button></sc-if>
+<sc-if value="{{showNext}}" hint-placeholder-val="{{ false }}"><button onClick="{{next}}" class="btn3d" style="height: 60px; padding: 0 36px; border-radius: 18px; background: #2BB673; color: #0E3B24; font-size: 22px; font-weight: 800; box-shadow: 0 6px 0 #1A7A4B">التالي</button></sc-if>
+<sc-if value="{{showFinish}}" hint-placeholder-val="{{ false }}"><a href="GameResult.dc.html" class="btn3d" style="height: 60px; padding: 0 36px; border-radius: 18px; background: #2BB673; color: #0E3B24; font-size: 22px; font-weight: 800; box-shadow: 0 6px 0 #1A7A4B; display: inline-flex; align-items: center">شوف نتيجتك</a></sc-if>
+</div>
+</section>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":860}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { phase: 'ready', count: 5, hearts: 7, score: 120, idx: 0, tries: 0, justBroke: -1 };
+    this.words = [['يأكل','يشرب'],['يشرب','يأكل'],['ينام','يستيقظ'],['يسمع','يشم'],['يفتح','يقفل']];
+    this.pattern = [true, false, true, true, false, true, true, true];
+  }
+  componentWillUnmount() { clearInterval(this.iv); clearTimeout(this.to); }
+  start() {
+    if (this.state.phase === 'rec' || this.state.hearts === 0) return;
+    this.setState({ phase: 'rec', count: 5, justBroke: -1 });
+    clearInterval(this.iv);
+    this.iv = setInterval(() => {
+      const c = this.state.count - 1;
+      if (c > 0) { this.setState({ count: c }); return; }
+      clearInterval(this.iv);
+      this.setState({ phase: 'judge' });
+      this.to = setTimeout(() => {
+        const ok = this.pattern[this.state.tries % this.pattern.length];
+        if (ok) this.setState({ phase: 'correct', score: this.state.score + 40, tries: this.state.tries + 1 });
+        else this.setState({ phase: 'wrong', hearts: this.state.hearts - 1, justBroke: this.state.hearts - 1, tries: this.state.tries + 1 });
+      }, 900);
+    }, 1000);
+  }
+  next() { this.setState({ phase: 'ready', idx: Math.min(this.state.idx + 1, this.words.length - 1), justBroke: -1 }); }
+  renderVals() {
+    const s = this.state, last = s.idx === this.words.length - 1;
+    const [word, near] = this.words[s.idx];
+    const colors = ['#FFC93C', '#FF4D5E', '#2BB673', '#7CF2D0', '#FFFFFF'];
+    return {
+      word, near, score: s.score, count: s.count,
+      segments: this.words.map((_, i) => ({ style: 'flex:1;height:14px;border-radius:999px;background:' + (i < s.idx || (i === s.idx && s.phase === 'correct') ? '#2BB673' : i === s.idx ? '#FFC93C' : '#3D2A93') })),
+      progressLabel: 'الكلمة ' + (s.idx + 1) + ' من ' + this.words.length,
+      hearts: Array.from({ length: 7 }, (_, i) => ({ full: i < s.hearts, broken: i >= s.hearts, cls: i === s.justBroke ? 'shake' : '' })),
+      heartsLabel: 'باقي ' + s.hearts + ' قلوب من 7',
+      isReady: s.phase === 'ready', isRec: s.phase === 'rec', isJudge: s.phase === 'judge',
+      isCorrect: s.phase === 'correct', isWrong: s.phase === 'wrong',
+      frameColor: s.phase === 'rec' ? '#FF4D5E' : s.phase === 'correct' ? '#2BB673' : s.phase === 'wrong' ? '#FF4D5E' : '#3D2A93',
+      animCls: s.phase === 'rec' ? '' : 'eat',
+      showStart: s.phase === 'ready' || s.phase === 'wrong',
+      startLabel: s.phase === 'wrong' ? 'حاول ثاني' : 'ابدأ (5 ثواني)',
+      showNext: s.phase === 'correct' && !last,
+      showFinish: s.phase === 'correct' && last,
+      start: () => this.start(), next: () => this.next(),
+      confetti: Array.from({ length: 14 }, (_, i) => ({ style: 'position:absolute;top:0;left:' + (5 + i * 6.7) + '%;width:12px;height:18px;border-radius:3px;background:' + colors[i % 5] + ';animation-delay:' + (i % 5) * 0.12 + 's' }))
+    };
+  }
+}
+</script>
+</body>
+</html>

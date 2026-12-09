@@ -1,10 +1,11 @@
 """Runtime check of the game page (src/game/web/app.js) in headless Microsoft Edge, with mocked WebSocket / fetch (no server, no camera).
+Also writes screenshots of the four screens (with a synthetic camera picture, no real faces).
 
-  python scripts/ui_check.py
-
-Feeds sample states and a sample result to the page code and checks the DOM: the start button is disabled while the frame is red,
-the Arabic position message, the 3-2-1 countdown overlay, the recording indicator, the stars and the diagnostics panel.
+  python scripts/ui_check.py                 # DOM checks
+  python scripts/ui_check.py --screenshots   # + PNGs into docs/design/screenshots/
 """
+import base64
+import io
 import json
 import re
 import subprocess
@@ -12,84 +13,195 @@ import sys
 import tempfile
 from pathlib import Path
 
-WEB = Path(__file__).resolve().parents[1] / "src" / "game" / "web"
+from PIL import Image, ImageDraw
+
+ROOT = Path(__file__).resolve().parents[1]
+WEB = ROOT / "src" / "game" / "web"
+SHOTS = ROOT / "docs" / "design" / "screenshots"
 EDGES = [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"]
 
-MOCKS = """<script>
-class FakeWS { constructor() { setTimeout(() => this.onopen && this.onopen(), 0); } send(m) { (window.__sent = window.__sent || []).push(m); } }
+WORLD_NAMES = ["التحيات", "العائلة", "أفعال يومية", "العلاقات", "الأماكن", "البيت", "المشاعر"]
+WORDS = ["يأكل", "يشرب", "ينام", "يستيقظ", "يسمع", "يفتح", "يمشي", "يحب", "يساعد", "يدخل"]
+
+
+def synthetic_frame(w, h, skeleton_only=False):
+    """A stand-in picture: a stick figure, so no real face is ever in the screenshots."""
+    im = Image.new("RGB", (w, h), (18, 10, 51) if not skeleton_only else (255, 233, 191))
+    d = ImageDraw.Draw(im)
+    s, cx = h * 0.24, w * 0.5
+    c1, c2 = ((124, 242, 208), (255, 201, 60)) if not skeleton_only else ((61, 42, 147), (201, 143, 0))
+    y = h * 0.55
+    d.line([(cx - .5 * s, y), (cx + .5 * s, y)], fill=c1, width=5)
+    d.line([(cx - .5 * s, y), (cx - .7 * s, y + 1.2 * s)], fill=c1, width=5)
+    d.line([(cx + .5 * s, y), (cx + .8 * s, y - .5 * s), (cx + .35 * s, y - .8 * s)], fill=c1, width=5)
+    d.ellipse([cx - .3 * s, y - 1.5 * s, cx + .3 * s, y - .8 * s], outline=c1, width=4)
+    for dx, dy in [(0, 0), (-.05, -.1), (-.12, -.16), (.03, -.14), (.1, -.1)]:
+        d.ellipse([cx + .35 * s + dx * s - 5, y - .8 * s + dy * s - 5, cx + .35 * s + dx * s + 5, y - .8 * s + dy * s + 5], fill=c2)
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=80)
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def mocks():
+    cam, ref = synthetic_frame(1280, 720), synthetic_frame(480, 360, True)
+    worlds = [dict(id=f"w{i}", name_ar=n, name_en=n, unlocked=i < 4, completion=1.0 if i < 2 else 0.4 if i == 2 else 0.0,
+                   words=[dict(id=f"{i}{j}", ar=w, en=w, challenge=j in (3, 7), acc=.7, best_stars=([3, 2, 3, 1] + [0] * 6)[j] if i == 2 else 3 if i < 2 else 0)
+                          for j, w in enumerate(WORDS)]) for i, n in enumerate(WORLD_NAMES)]
+    return f"""<script>
+class FakeWS {{ constructor() {{ setTimeout(() => this.onopen && this.onopen(), 0); }} send(m) {{ (window.__sent = window.__sent || []).push(m); }} }}
 window.WebSocket = FakeWS;
-window.fetch = async (u) => ({ json: async () => (u.includes('/api/config') ? { silhouette: { cx: .5, cy: .53, shoulder_width_h: .24, nose_dx_sw: 0, nose_dy_sw: -.45 } }
-  : u.includes('/api/worlds') ? [{ id: 'greetings', name_ar: 'التحيات', words: [{ best_stars: 2 }], unlocked: true, completion: .5 }]
-  : { mode: 'skeleton', fps: 30, fallback: true, video_available: false, skeleton_available: true, frames: ['/9j/AA==', '/9j/AA=='] }) });
+window.__cam = "{cam}";
+window.fetch = async (u) => ({{ json: async () => (u.includes('/api/config') ? {{ silhouette: {{ cx: .5, cy: .55, shoulder_width_h: .24, nose_dx_sw: 0, nose_dy_sw: -.45 }} }}
+  : u.includes('/api/worlds') ? {json.dumps(worlds, ensure_ascii=False)}
+  : {{ mode: 'skeleton', fps: 30, fallback: false, video_available: true, skeleton_available: true, frames: ['{ref}', '{ref}'] }}) }});
 </script>"""
 
-TESTS = """<script>
+
+# runs after app.js: feeds states to render() / showResult()
+COMMON = """
+const rnd = (o) => ({ world: 'w2', status: 'playing', hearts: 5, max_hearts: 7, points: 120, progress: [2, 5], attempts: 3, stars: { '22': 3, '21': 2 },
+  word: { id: '24', ar: 'يسمع', en: 'hear', challenge: false }, ...o });
+const base = (o) => ({ phase: 'idle', time_left: 0, attempt_seconds: 5, countdown_seconds: 3, notice: null, total_points: 320, camera_fps: 29.5, camera: '1280x720', error: null,
+  ready: { ok: true, message: 'تمام، ابقَ هيك' }, round: rnd({}), ...o });
+const sample = { success: true, stars: 3, points: 30, challenge: false, top3: [{ ar: 'يسمع', prob: .74 }, { ar: 'يشم', prob: .1 }], nearest_wrong: { ar: 'يشم' }, sign_found: true, saved_as: 'x.npz',
+  diagnostics: { hands_out_pct: 3.2, segment_frames: 33, frames_recorded: 150, fps: 28.5, camera_fps: 30.1, hand_detection_left: 87.9, hand_detection_right: 72.7,
+                 shoulders_stayed_visible: true, shoulders_visible_pct: 100, sign_found: true, raise_level: 0.7 }, round: rnd({}) };
+const tick = (s) => { $('cam').src = 'data:image/jpeg;base64,' + window.__cam; render(s); };
+"""
+
+TESTS = COMMON + """
 setTimeout(() => {
-  const out = {}, $ = (id) => document.getElementById(id);
-  const base = { phase: 'idle', time_left: 0, attempt_seconds: 5, countdown_seconds: 3, notice: null, total_points: 30, camera_fps: 30, error: null,
-    ready: { ok: true, message: 'تمام، ابقَ هيك' },
-    round: { world: 'greetings', status: 'playing', hearts: 2, max_hearts: 3, points: 30, progress: [1, 4], word: { id: '0290', ar: 'السلام عليكم', en: 'greeting', challenge: false } } };
-  render(base);
-  out.green = { startDisabled: $('start').disabled, boxOk: $('cam-box').classList.contains('ok'), msg: $('pos-msg').textContent, hearts: $('hearts').textContent, word: $('word').textContent };
-  render({ ...base, ready: { ok: false, message: 'قرّب شوي' } });
-  out.red = { startDisabled: $('start').disabled, boxBad: $('cam-box').classList.contains('bad'), msg: $('pos-msg').textContent };
-  render({ ...base, phase: 'countdown', time_left: 2.3 });
-  out.countdown = { overlayHidden: $('overlay').hidden, text: $('overlay').textContent, startDisabled: $('start').disabled };
-  render({ ...base, phase: 'recording', time_left: 3.0 });
-  out.recording = { recHidden: $('rec').hidden, left: $('rec-left').textContent, barHidden: $('bar').hidden, fill: $('bar-fill').style.width, overlay: $('overlay').textContent };
-  render({ ...base, phase: 'recording', time_left: 3.0, hand_out: true });
-  out.handout = { msg: $('pos-msg').textContent, boxClass: $('cam-box').classList.contains('handout') };
-  render({ ...base, phase: 'evaluating', time_left: 0 });
-  out.evaluating = { overlay: $('overlay').textContent, recHidden: $('rec').hidden };
-  showResult({ success: true, stars: 2, points: 20, challenge: false, top3: [{ ar: 'السلام عليكم', prob: .43 }, { ar: 'شكراً', prob: .2 }],
-    nearest_wrong: { ar: 'شكراً' }, sign_found: false, saved_as: 'x.npz',
-    diagnostics: { hands_out_pct: 3.2, segment_frames: 33, frames_recorded: 150, fps: 28.5, camera_fps: 30.1, hand_detection_left: 87.9, hand_detection_right: 72.7,
-                   shoulders_stayed_visible: true, shoulders_visible_pct: 100, sign_found: false, raise_level: 0.7 } });
-  out.result = { stars: $('stars').textContent, text: $('result-text').textContent, detail: $('result-detail').textContent, diagRows: $('diag-table').rows.length,
-                 diagText: $('diag-table').textContent, panelOpen: $('diag-panel').open };
-  showResult({ invalid: true, message: 'يدك طلعت برا الصورة', success: false, stars: 0, points: 0, top3: [], diagnostics: { hands_out_pct: 40, fps: 28, camera_fps: 30 } });
-  out.invalid = { stars: $('stars').textContent, text: $('result-text').textContent, detail: $('result-detail').textContent };
-  render({ ...base, notice: 'انلغت المحاولة: قرّب شوي' });
-  out.notice = { hidden: $('notice').hidden, text: $('notice').textContent };
-  render({ ...base, round: { ...base.round, status: 'lost', word: null } });
-  out.end = { endHidden: $('end').hidden, startHidden: $('start').hidden, text: $('end-text').textContent };
-  setTimeout(() => { out.reference = { info: $('ref-info').textContent, src: $('ref').src.slice(0, 30), modeBtn: $('ref-mode').textContent };
-    out.silhouetteChildren = document.getElementById('silhouette').innerHTML.length > 50;
-    document.body.insertAdjacentHTML('beforeend', '<pre id="out">' + JSON.stringify(out) + '</pre>'); }, 300);
+  const out = {};
+  tick(base({ round: null }));
+  out.home = { homeVisible: !$('screen-home').hidden, points: $('home-points').textContent, stars: $('home-stars').textContent };
+  $('go-levels').click();
+  setTimeout(() => {
+    out.levels = { visible: !$('screen-levels').hidden, chips: $('world-chips').children.length, nodes: document.querySelectorAll('.node').length,
+      done: document.querySelectorAll('.node.done').length, cur: document.querySelectorAll('.node.cur').length, flames: document.querySelectorAll('.flame-s').length,
+      banner: $('world-banner').textContent.replace(/\\s+/g, ' ') };
+    tick(base({}));
+    out.green = { play: !$('screen-play').hidden, startDisabled: $('start').disabled, boxOk: $('cam-box').classList.contains('ok'), msg: $('pos-msg').textContent,
+      silhouette: $('silhouette').innerHTML.length > 50, hearts: $('hearts').querySelectorAll('svg').length, word: $('word').textContent, segs: $('segments').children.length, label: $('start').textContent };
+    tick(base({ ready: { ok: false, message: 'قرّب شوي' } }));
+    out.red = { startDisabled: $('start').disabled, boxBad: $('cam-box').classList.contains('bad'), msg: $('pos-msg').textContent };
+    tick(base({ phase: 'countdown', time_left: 2.3 }));
+    out.countdown = { overlayHidden: $('overlay').hidden, text: $('overlay').textContent, startDisabled: $('start').disabled };
+    tick(base({ phase: 'recording', time_left: 3.0 }));
+    out.recording = { recHidden: $('rec').hidden, left: $('rec-left').textContent, barHidden: $('bar').hidden, fill: $('bar-fill').style.width, overlay: $('overlay').textContent };
+    tick(base({ phase: 'recording', time_left: 3.0, hand_out: true }));
+    out.handout = { msg: $('pos-msg').textContent, boxClass: $('cam-box').classList.contains('handout') };
+    tick(base({ phase: 'evaluating' }));
+    out.evaluating = { judge: !$('judge').hidden, recHidden: $('rec').hidden };
+    tick(base({ phase: 'result' })); showResult(sample); tick(base({ phase: 'result' }));
+    out.correct = { banner: $('banner').textContent.replace(/\\s+/g, ' '), cls: $('banner').className, confetti: $('confetti').children.length, label: $('start').textContent,
+      panelHidden: $('diag-panel').hidden, diagLineHidden: $('diag').hidden, diagRows: $('diag-table').rows.length, diagText: $('diag-table').textContent };
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'D', shiftKey: true }));
+    out.dev = { panelHidden: $('diag-panel').hidden, diagLineHidden: $('diag').hidden };
+    showResult({ ...sample, success: false, stars: 0, points: 0 });
+    out.wrong = { banner: $('banner').textContent.replace(/\\s+/g, ' '), cls: $('banner').className };
+    showResult({ invalid: true, message: 'يدك طلعت برا الصورة', success: false, stars: 0, points: 0, top3: [], diagnostics: sample.diagnostics });
+    out.invalid = { banner: $('banner').textContent.replace(/\\s+/g, ' '), cls: $('banner').className };
+    tick(base({ notice: 'انلغت المحاولة: قرّب شوي' }));
+    out.notice = { hidden: $('notice').hidden, text: $('notice').textContent };
+    tick(base({ round: rnd({ status: 'won', progress: [10, 10], word: null, stars: Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['2' + i, 3 - (i % 3)])) }) }));
+    setTimeout(() => {
+      out.result = { visible: !$('screen-result').hidden, playHidden: $('screen-play').hidden, score: $('res-score').textContent, words: $('st-words').textContent,
+        hearts: $('st-hearts').textContent, listed: $('res-words').children.length, title: $('res-title').textContent };
+      out.reference = { info: $('ref-info').textContent, src: $('ref').src.slice(0, 30), modeBtn: $('ref-mode').textContent };
+      out.fonts = [...document.fonts].filter((f) => f.status === 'loaded').length;
+      document.body.insertAdjacentHTML('beforeend', '<pre id="out">' + JSON.stringify(out) + '</pre>');
+    }, 3000);
+  }, 200);
 }, 400);
-</script>"""
+"""
+
+# screenshots: (file, script that puts the page into a state)
+SCREENS = {
+    "home": "tick(base({ round: null })); show('home');",
+    "levels": "tick(base({ round: null })); $('go-levels').click();",
+    "play_countdown": "tick(base({ phase: 'countdown', time_left: 2.3 }));",
+    "play_correct": "tick(base({ phase: 'result' })); showResult(sample); tick(base({ phase: 'result' }));",
+    "play_wrong": "tick(base({ phase: 'result', round: rnd({ hearts: 4 }) })); showResult({ ...sample, success: false, stars: 0, points: 0 }); tick(base({ phase: 'result', round: rnd({ hearts: 4 }) }));",
+    "result": "tick(base({ round: rnd({ status: 'won', progress: [10, 10], word: null, stars: Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['2' + i, 3 - (i % 3)])) }) }));",
+}
+
+
+
+def run_edge(edge, args, out_file=None, timeout=120):
+    """Starts headless Edge through PowerShell Start-Process: with a direct subprocess call this Edge version writes nothing to the pipe."""
+    ps = "Start-Process -FilePath '%s' -ArgumentList %s -Wait -WindowStyle Hidden%s" % (
+        edge, ",".join("'%s'" % a.replace("'", "''") for a in args), (" -RedirectStandardOutput '%s'" % out_file) if out_file else "")
+    subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, timeout=timeout)
+
+
+def page(tests, mocks_html):
+    html = (WEB / "index.html").read_text(encoding="utf-8")
+    uri = WEB.as_uri() + "/"
+    html = html.replace('<link rel="stylesheet" href="/static/style.css">', "<style>" + (WEB / "style.css").read_text(encoding="utf-8").replace("/static/", uri) + "</style>")
+    js = (WEB / "app.js").read_text(encoding="utf-8").replace("/static/", uri)
+    return html.replace('<script src="/static/app.js"></script>', mocks_html + "<script>" + js + "</script><script>" + tests + "</script>")
+
+
+def edge_path():
+    edge = next((e for e in EDGES if Path(e).exists()), None)
+    if not edge:
+        sys.exit("Microsoft Edge not found: skipped")
+    return edge
+
+
+def screenshots(edge):
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    for name, script in SCREENS.items():
+        tests = COMMON + "setTimeout(() => {" + script + "}, 500);"
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "s.html"
+            f.write_text(page(tests, mocks()), encoding="utf-8")
+            out = SHOTS / f"{name}.png"
+            run_edge(edge, ["--headless", "--disable-gpu", f"--user-data-dir={d}/profile", "--hide-scrollbars", "--window-size=1280,860",
+                            "--virtual-time-budget=6000" if name == "result" else "--virtual-time-budget=2500", f"--screenshot={out}", f.as_uri()])
+        print("screenshot:", out.name, out.exists())
 
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
-    edge = next((e for e in EDGES if Path(e).exists()), None)
-    if not edge:
-        sys.exit("Microsoft Edge not found: skipped")
-    html = (WEB / "index.html").read_text(encoding="utf-8")
-    html = html.replace('<link rel="stylesheet" href="/static/style.css">', "<style>" + (WEB / "style.css").read_text(encoding="utf-8") + "</style>")
-    html = html.replace('<script src="/static/app.js"></script>', MOCKS + "<script>" + (WEB / "app.js").read_text(encoding="utf-8") + "</script>" + TESTS)
+    edge = edge_path()
     with tempfile.TemporaryDirectory() as d:
         f = Path(d) / "check.html"
-        f.write_text(html, encoding="utf-8")
-        dom = subprocess.run([edge, "--headless", "--disable-gpu", "--dump-dom", "--virtual-time-budget=4000", f.as_uri()],
-                             capture_output=True, text=True, encoding="utf-8", timeout=60).stdout
+        f.write_text(page(TESTS, mocks()), encoding="utf-8")
+        dom_file = Path(d) / "dom.txt"
+        run_edge(edge, ["--headless", "--disable-gpu", f"--user-data-dir={d}/profile", "--dump-dom", "--virtual-time-budget=8000", f.as_uri()], dom_file)
+        dom = dom_file.read_text(encoding="utf-8", errors="replace") if dom_file.exists() else ""
     m = re.search(r'<pre id="out">({.*?})</pre>', dom, re.S)
     if not m:
         sys.exit("the page code did not finish (JS error?)")
     import html as h
     out = json.loads(h.unescape(m.group(1)))
     print(json.dumps(out, ensure_ascii=False, indent=1))
-    ok = (out["green"]["startDisabled"] is False and out["green"]["boxOk"] and out["green"]["msg"] == "تمام، ابقَ هيك" and out["green"]["hearts"] == "♥♥♡"
-          and out["red"]["startDisabled"] and out["red"]["boxBad"] and out["red"]["msg"] == "قرّب شوي"
-          and out["countdown"]["overlayHidden"] is False and out["countdown"]["text"] == "3" and out["countdown"]["startDisabled"]
-          and out["recording"]["recHidden"] is False and out["recording"]["fill"].startswith("4") and out["recording"]["overlay"] == "ابدأ!"
-          and out["evaluating"]["overlay"] == "انتهى!" and out["evaluating"]["recHidden"]
-          and out["result"]["stars"] == "★★☆" and out["result"]["diagRows"] == 9 and out["handout"]["msg"] == "يدك برا الصورة!" and out["handout"]["boxClass"]
-          and out["invalid"]["stars"] == "⚠" and "برا الصورة" in out["invalid"]["text"] and "28.5" in out["result"]["diagText"]
-          and out["notice"]["hidden"] is False and out["end"]["endHidden"] is False and out["end"]["startHidden"] is True
-          and "skeleton" in out["reference"]["info"] or "هيكل" in out["reference"]["info"])
-    print("UI CHECK:", "OK" if ok else "FAILED")
-    sys.exit(0 if ok else 1)
+    o = out
+    checks = {
+        "home": o["home"]["homeVisible"] and o["home"]["points"] == "320" and o["home"]["stars"] == "69",
+        "levels": o["levels"]["visible"] and o["levels"]["chips"] == 7 and o["levels"]["nodes"] == 10 and o["levels"]["done"] == 4 and o["levels"]["cur"] == 1 and o["levels"]["flames"] == 2,
+        "play green": o["green"]["play"] and o["green"]["startDisabled"] is False and o["green"]["boxOk"] and o["green"]["msg"] == "تمام، ابقَ هيك" and o["green"]["hearts"] == 7
+                      and o["green"]["segs"] == 5 and o["green"]["word"] == "يسمع" and o["green"]["label"] == "ابدأ (5 ثواني)",
+        "play red": o["red"]["startDisabled"] and o["red"]["boxBad"] and o["red"]["msg"] == "قرّب شوي",
+        "countdown": o["countdown"]["overlayHidden"] is False and o["countdown"]["text"] == "3" and o["countdown"]["startDisabled"],
+        "recording": o["recording"]["recHidden"] is False and o["recording"]["fill"].startswith("4") and o["recording"]["overlay"] == "ابدأ!",
+        "hand out": o["handout"]["msg"] == "يدك برا الصورة!" and o["handout"]["boxClass"],
+        "judging": o["evaluating"]["judge"] and o["evaluating"]["recHidden"],
+        "correct": "برافو" in o["correct"]["banner"] and "ok" in o["correct"]["cls"] and o["correct"]["confetti"] == 14 and o["correct"]["label"] == "الكلمة التالية" and o["correct"]["diagRows"] == 9 and "28.5" in o["correct"]["diagText"],
+        "diagnostics hidden by default, shown by Shift+D": o["correct"]["panelHidden"] and o["correct"]["diagLineHidden"] and o["dev"]["panelHidden"] is False and o["dev"]["diagLineHidden"] is False,
+        "wrong": "انكسر قلب" in o["wrong"]["banner"] and "يشم" in o["wrong"]["banner"] and "bad" in o["wrong"]["cls"],
+        "invalid": "برا الصورة" in o["invalid"]["banner"] and "warn" in o["invalid"]["cls"],
+        "notice": o["notice"]["hidden"] is False,
+        "result": o["result"]["visible"] and o["result"]["playHidden"] and o["result"]["words"] == "10/10" and o["result"]["listed"] == 10,
+        "reference": "فيديو" in o["reference"]["info"] or "هيكل" in o["reference"]["info"], "silhouette": o["green"]["silhouette"], "local font loaded": o["fonts"] >= 1,
+    }
+    for k, v in checks.items():
+        print(("ok     " if v else "FAILED "), k)
+    if "--screenshots" in sys.argv:
+        screenshots(edge)
+    print("UI CHECK:", "OK" if all(checks.values()) else "FAILED")
+    sys.exit(0 if all(checks.values()) else 1)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>إشارتي - الرئيسية</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Bhaijaan+2:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#2A1A6E}
+a{color:#FFC93C;text-decoration:none}a:hover{color:#FFE08A}
+@keyframes wave{0%,100%{transform:rotate(0)}25%{transform:rotate(-18deg)}75%{transform:rotate(14deg)}}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.04)}}
+.wave{transform-origin:80% 90%;animation:wave 1.6s ease-in-out infinite}
+.bob{animation:bob 3s ease-in-out infinite}
+.pulse{animation:pulse 1.8s ease-in-out infinite}
+.btn3d{transition:transform .08s}.btn3d:active{transform:translateY(5px)}
+</style>
+</helmet>
+<div dir="rtl" style="min-height: 100vh; box-sizing: border-box; font-family: 'Baloo Bhaijaan 2', system-ui, sans-serif; color: #FFFFFF; background: #2A1A6E; display: flex; flex-direction: column">
+<header style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 18px 36px">
+<div style="display: flex; align-items: center; gap: 10px">
+<div style="width: 46px; height: 46px; border-radius: 14px; background: #FFC93C; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 0 #C98F00"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#2A1A6E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11V6a1.5 1.5 0 0 1 3 0v5"/><path d="M10 10V4.5a1.5 1.5 0 0 1 3 0V10"/><path d="M13 10V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M16 9.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-.5a6 6 0 0 1-5-2.7L4 14.5a1.6 1.6 0 0 1 2.6-1.9L8 14"/></svg></div>
+<span style="font-size: 30px; font-weight: 800">إشارتي</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px">
+<sc-for list="{{chips}}" as="c" hint-placeholder-count="3">
+<span style="display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: #3D2A93; font-size: 18px; font-weight: 700">
+<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="{{c.icon}}" fill="{{c.color}}"/></svg>{{c.v}}</span>
+</sc-for>
+</div>
+</header>
+
+<main style="flex: 1; width: 100%; max-width: 1200px; margin: 0 auto; box-sizing: border-box; padding: 12px 36px 40px; display: flex; flex-wrap: wrap; gap: 32px; align-items: center">
+<section style="flex: 999 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 18px">
+<span style="align-self: flex-start; padding: 6px 14px; border-radius: 999px; background: #FF4D5E; font-size: 15px; font-weight: 700">لغة الإشارة العربية</span>
+<h1 style="margin: 0; font-size: 64px; line-height: 1.1; font-weight: 800">إيدك بتحكي،<br><span style="color: #FFC93C">وإشارتي بتعلّمك</span></h1>
+<p style="margin: 0; font-size: 20px; line-height: 1.6; color: #D9D1FF; max-width: 520px">شوف الإشارة، قلّدها قدّام الكاميرا، واكسب نجوم. 151 كلمة بانتظارك، من "السلام عليكم" لـ"شكراً".</p>
+<div style="display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px">
+<a href="GameLevels.dc.html" class="btn3d pulse" style="display: inline-flex; align-items: center; gap: 12px; height: 68px; padding: 0 40px; border-radius: 20px; background: #FFC93C; color: #2A1A6E; font-size: 26px; font-weight: 800; box-shadow: 0 6px 0 #C98F00">
+<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z" fill="#2A1A6E"/></svg>العب</a>
+<a href="GamePlay.dc.html" class="btn3d" style="display: inline-flex; align-items: center; height: 68px; padding: 0 30px; border-radius: 20px; background: #3D2A93; color: #FFFFFF; font-size: 20px; font-weight: 700; box-shadow: 0 6px 0 #1C1150">تدريب حر</a>
+</div>
+<div style="display: flex; align-items: center; gap: 14px; margin-top: 14px; padding: 14px 18px; border-radius: 18px; background: #3D2A93; max-width: 480px">
+<svg width="40" height="40" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z" fill="#FFC93C"/></svg>
+<div style="flex: 1; display: flex; flex-direction: column"><span style="font-size: 18px; font-weight: 700">تحدّي اليوم</span><span style="font-size: 15px; color: #D9D1FF">اعمل 5 إشارات صح ورا بعض واكسب نجمة ذهبية</span></div>
+<span style="font-size: 18px; font-weight: 800; color: #FFC93C">2/5</span>
+</div>
+</section>
+
+<section style="flex: 1 1 360px; min-width: 0; display: flex; justify-content: center">
+<div class="bob" style="position: relative; width: 340px; height: 380px">
+<div style="position: absolute; inset: 40px 20px 0; border-radius: 50%; background: #3D2A93"></div>
+<svg viewBox="0 0 340 380" style="position: absolute; inset: 0; width: 100%; height: 100%" role="img" aria-label="شخصية إشارتي بتلوّح بإيدها">
+<rect x="95" y="220" width="150" height="150" rx="60" fill="#FF4D5E"/>
+<rect x="125" y="250" width="90" height="20" rx="10" fill="#FFFFFF" opacity=".25"/>
+<circle cx="170" cy="150" r="78" fill="#FFD9B8"/>
+<path d="M96 140c0-50 34-80 74-80s74 30 74 80c-20-22-44-32-74-32s-54 10-74 32z" fill="#2A1A6E"/>
+<circle cx="142" cy="156" r="9" fill="#1E1B3A"/><circle cx="198" cy="156" r="9" fill="#1E1B3A"/>
+<circle cx="145" cy="152" r="3" fill="#FFFFFF"/><circle cx="201" cy="152" r="3" fill="#FFFFFF"/>
+<circle cx="126" cy="182" r="10" fill="#FF9AA5" opacity=".6"/><circle cx="214" cy="182" r="10" fill="#FF9AA5" opacity=".6"/>
+<path d="M150 190q20 22 40 0" fill="none" stroke="#1E1B3A" stroke-width="5" stroke-linecap="round"/>
+<path d="M104 250c-30 30-34 70-24 100" fill="none" stroke="#FFD9B8" stroke-width="24" stroke-linecap="round"/>
+<g class="wave"><path d="M236 250c30-20 44-60 40-100" fill="none" stroke="#FFD9B8" stroke-width="24" stroke-linecap="round"/>
+<circle cx="276" cy="134" r="24" fill="#FFD9B8"/>
+<path d="M262 116v-22M274 112v-26M286 114v-22M296 124l10-14" stroke="#FFD9B8" stroke-width="10" stroke-linecap="round"/></g>
+</svg>
+<div style="position: absolute; top: 8px; right: 0; padding: 10px 16px; border-radius: 18px 18px 4px 18px; background: #FFFFFF; color: #2A1A6E; font-size: 20px; font-weight: 800">يلا نتعلّم!</div>
+</div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":820}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      chips: [
+        { v: '6', color: '#FF8A3D', icon: 'M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-8z' },
+        { v: '320', color: '#FFC93C', icon: 'M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z' },
+        { v: '7', color: '#FF4D5E', icon: 'M12 21s-7.5-4.6-9.5-9.3C1 7.9 3.4 4.5 7 4.5c2 0 3.6 1.1 5 3 1.4-1.9 3-3 5-3 3.6 0 6 3.4 4.5 7.2C19.5 16.4 12 21 12 21z' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

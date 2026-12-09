@@ -7,82 +7,147 @@
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header>
-  <h1>إشارتي</h1>
-  <div class="stats">
-    <span>النقاط الكلية: <b id="total">0</b></span>
-    <span id="conn" class="off">غير متصل</span>
-  </div>
-</header>
 
-<main>
-  <!-- شاشة العوالم -->
-  <section id="screen-worlds">
-    <h2>اختر العالم</h2>
-    <div id="worlds"></div>
-  </section>
+<!-- أدوات عامة: كتم الصوت + حالة الاتصال -->
+<button id="mute" class="mute" aria-label="كتم الصوت" title="كتم / تشغيل الصوت"></button>
+<span id="conn" class="conn off" title="الاتصال بالسيرفر"></span>
 
-  <!-- شاشة اللعب -->
-  <section id="screen-play" hidden>
-    <div class="topbar">
-      <button id="back" class="small">رجوع للعوالم</button>
-      <span id="world-name"></span>
-      <span>التقدم: <b id="progress">0/0</b></span>
-      <span>نقاط الجولة: <b id="points">0</b></span>
-      <span id="hearts" aria-label="القلوب"></span>
+<!-- ======================= الرئيسية ======================= -->
+<div id="screen-home" class="screen">
+  <header class="top">
+    <div class="brand"><span class="logo"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#2A1A6E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11V6a1.5 1.5 0 0 1 3 0v5"/><path d="M10 10V4.5a1.5 1.5 0 0 1 3 0V10"/><path d="M13 10V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M16 9.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-.5a6 6 0 0 1-5-2.7L4 14.5a1.6 1.6 0 0 1 2.6-1.9L8 14"/></svg></span><span class="brand-name">إشارتي</span></div>
+    <div class="chips">
+      <span class="chip"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path class="i-star" d="M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z"/></svg><b id="home-points">0</b> نقطة</span>
+      <span class="chip"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path class="i-star-soft" d="M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z"/></svg><b id="home-stars">0</b> نجمة</span>
     </div>
+  </header>
+  <main class="home-main">
+    <section class="home-text">
+      <span class="tag">لغة الإشارة العربية</span>
+      <h1>إيدك بتحكي،<br><span class="yellow">وإشارتي بتعلّمك</span></h1>
+      <p>شوف الإشارة، قلّدها قدّام الكاميرا، واكسب نجوم. 151 كلمة بانتظارك، من "السلام عليكم" لـ"شكراً".</p>
+      <div class="btn-row"><button id="go-levels" class="btn3d btn-yellow big-cta pulse"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z" fill="#2A1A6E"/></svg>العب</button></div>
+    </section>
+    <section class="home-mascot">
+      <div class="bob mascot">
+        <div class="mascot-bg"></div>
+        <svg viewBox="0 0 340 380" role="img" aria-label="شخصية إشارتي بتلوّح بإيدها">
+          <rect x="95" y="220" width="150" height="150" rx="60" fill="#FF4D5E"/>
+          <rect x="125" y="250" width="90" height="20" rx="10" fill="#FFFFFF" opacity=".25"/>
+          <circle cx="170" cy="150" r="78" fill="#FFD9B8"/>
+          <path d="M96 140c0-50 34-80 74-80s74 30 74 80c-20-22-44-32-74-32s-54 10-74 32z" fill="#2A1A6E"/>
+          <circle cx="142" cy="156" r="9" fill="#1E1B3A"/><circle cx="198" cy="156" r="9" fill="#1E1B3A"/>
+          <circle cx="145" cy="152" r="3" fill="#FFFFFF"/><circle cx="201" cy="152" r="3" fill="#FFFFFF"/>
+          <circle cx="126" cy="182" r="10" fill="#FF9AA5" opacity=".6"/><circle cx="214" cy="182" r="10" fill="#FF9AA5" opacity=".6"/>
+          <path d="M150 190q20 22 40 0" fill="none" stroke="#1E1B3A" stroke-width="5" stroke-linecap="round"/>
+          <path d="M104 250c-30 30-34 70-24 100" fill="none" stroke="#FFD9B8" stroke-width="24" stroke-linecap="round"/>
+          <g class="wave"><path d="M236 250c30-20 44-60 40-100" fill="none" stroke="#FFD9B8" stroke-width="24" stroke-linecap="round"/>
+          <circle cx="276" cy="134" r="24" fill="#FFD9B8"/>
+          <path d="M262 116v-22M274 112v-26M286 114v-22M296 124l10-14" stroke="#FFD9B8" stroke-width="10" stroke-linecap="round"/></g>
+        </svg>
+        <div class="speech">يلا نتعلّم!</div>
+      </div>
+    </section>
+  </main>
+</div>
 
-    <div class="word-box">
-      <div class="label">قلّد إشارة الكلمة:</div>
-      <div id="word" class="word">—</div>
-      <div id="word-en" class="word-en"></div>
-      <div id="challenge" class="challenge" hidden>تحدّي ×2</div>
+<!-- ======================= خريطة المستويات ======================= -->
+<div id="screen-levels" class="screen" hidden>
+  <header class="top">
+    <button id="levels-back" class="icon-btn" aria-label="رجوع للرئيسية"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+    <span class="brand-name small">إشارتي</span>
+    <span class="chip"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path class="i-star" d="M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z"/></svg><b id="levels-points">0</b></span>
+  </header>
+  <main class="levels-main">
+    <nav id="world-chips" class="world-chips" aria-label="العوالم"></nav>
+    <div id="world-banner" class="world-banner"></div>
+    <div id="path" class="path"></div>
+  </main>
+</div>
+
+<!-- ======================= اللعب ======================= -->
+<div id="screen-play" class="screen" hidden>
+  <header class="top play-top">
+    <button id="back" class="icon-btn" aria-label="رجوع للخريطة"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+    <div id="segments" class="segments" role="img"></div>
+    <div id="hearts" class="hearts" role="img"></div>
+    <span class="chip big-chip"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path class="i-star" d="M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z"/></svg><b id="points">0</b></span>
+  </header>
+  <main class="play-main">
+    <div class="word-line">
+      <span class="muted-l">اعمل إشارة</span>
+      <span id="word" class="word">—</span>
+      <span id="challenge" class="flame" hidden title="كلمة تحدّي: نقاطها ×2"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="#FF8A3D" d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-8z"/></svg>تحدّي ×2</span>
     </div>
-
     <div class="stage">
-      <!-- الكاميرا + صندوق التموضع -->
-      <div class="panel">
+      <!-- المرجع -->
+      <section class="ref-card">
+        <span class="card-title">شوف وقلّد</span>
+        <div class="ref-box"><img id="ref" alt="الإشارة المرجعية"></div>
+        <div id="ref-info" class="ref-info"></div>
+        <div class="ref-controls">
+          <button id="ref-restart" class="btn3d btn-ink small-btn">إعادة</button>
+          <button id="ref-slow" class="btn3d btn-white small-btn">أبطأ ×0.5</button>
+          <button id="ref-mode" class="btn3d btn-white small-btn">الهيكل بدل الفيديو</button>
+        </div>
+      </section>
+      <!-- الكاميرا -->
+      <section class="cam-col">
         <div id="cam-box" class="cam-box bad">
-          <img id="cam" alt="الكاميرا" width="480" height="360">
-          <svg id="silhouette" class="silhouette" xmlns="http://www.w3.org/2000/svg"></svg>
+          <img id="cam" alt="الكاميرا">
+          <svg id="silhouette" class="silhouette" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
           <div id="pos-msg" class="pos-msg">…</div>
           <div id="overlay" class="overlay" hidden></div>
+          <div id="judge" class="overlay" hidden><span class="bubble">عم نقيّم إشارتك…</span></div>
           <div id="rec" class="rec" hidden><span class="dot"></span> تسجيل <span id="rec-left"></span></div>
           <div id="bar" class="bar" hidden><div id="bar-fill"></div></div>
+          <div id="confetti" class="confetti" aria-hidden="true"></div>
+          <div id="banner" class="banner" hidden></div>
         </div>
         <div id="notice" class="notice" hidden></div>
-        <button id="start" class="big" disabled>ابدأ</button>
-        <div id="diag" class="diag"></div>
-      </div>
-
-      <!-- الإشارة المرجعية -->
-      <div class="panel">
-        <div class="ref-box"><img id="ref" alt="الإشارة المرجعية" width="360"></div>
-        <div class="ref-controls">
-          <button id="ref-mode" class="small">الهيكل بدل الفيديو</button>
-          <button id="ref-restart" class="small">إعادة</button>
-          <button id="ref-slow" class="small">أبطأ ×0.5</button>
+        <div class="action-row">
+          <span id="diag" class="diag-line" hidden></span>
+          <button id="start" class="btn3d btn-yellow action-btn" disabled>ابدأ</button>
         </div>
-        <div id="ref-info" class="diag"></div>
+        <details id="diag-panel" class="diag-panel" hidden>
+          <summary>لوحة التشخيص (للمطوّر)</summary>
+          <table id="diag-table"></table>
+        </details>
+      </section>
+    </div>
+  </main>
+</div>
+
+<!-- ======================= النتيجة ======================= -->
+<div id="screen-result" class="screen result-screen" hidden>
+  <main class="result-main">
+    <section class="result-left">
+      <svg id="trophy" class="bob" width="120" height="120" viewBox="0 0 64 64" role="img" aria-label="كأس"><path d="M18 8h28v14a14 14 0 0 1-28 0z" fill="#FFC93C"/><path d="M18 12H9a8 8 0 0 0 9 12M46 12h9a8 8 0 0 1-9 12" fill="none" stroke="#FFC93C" stroke-width="4"/><rect x="28" y="36" width="8" height="10" fill="#E0A800"/><rect x="20" y="46" width="24" height="8" rx="3" fill="#FFC93C"/><path d="M26 16l4 4 8-8" fill="none" stroke="#2A1A6E" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span id="res-world" class="muted-l"></span>
+      <div id="res-stars" class="res-stars" role="img"></div>
+      <div class="score"><span id="res-score">0</span><span class="of">/ 100</span></div>
+      <span id="res-title" class="res-title"></span>
+      <div class="xp">
+        <div class="xp-row"><span>تقدّمك بالعالم</span><span id="res-points"></span></div>
+        <div class="xp-track"><div id="xp-fill" class="xp-fill"></div></div>
       </div>
-    </div>
+    </section>
+    <section class="result-right">
+      <div class="stat-row">
+        <div class="stat green"><div id="st-words" class="n"></div><div>كلمات صح</div></div>
+        <div class="stat red"><div id="st-hearts" class="n"></div><div>قلوب باقية</div></div>
+        <div class="stat gold"><div id="st-attempts" class="n"></div><div>محاولات</div></div>
+      </div>
+      <h2>كلماتك بهالعالم</h2>
+      <div id="res-words" class="res-words"></div>
+      <div class="btn-row">
+        <button id="res-next" class="btn3d btn-yellow res-btn">رجوع للخريطة</button>
+        <button id="again" class="btn3d btn-ink res-btn">العب مرة ثانية</button>
+      </div>
+    </section>
+  </main>
+</div>
 
-    <div id="result" class="result" hidden>
-      <div id="stars" class="stars"></div>
-      <div id="result-text"></div>
-      <div id="result-detail" class="detail"></div>
-      <details id="diag-panel" class="diagpanel">
-        <summary>لوحة التشخيص</summary>
-        <table id="diag-table"></table>
-      </details>
-    </div>
-
-    <div id="end" class="end" hidden>
-      <div id="end-text"></div>
-      <button id="again" class="big">جولة جديدة</button>
-    </div>
-  </section>
-</main>
 <script src="/static/app.js"></script>
 </body>
 </html>
