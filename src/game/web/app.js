@@ -275,6 +275,12 @@ $("res-next").onclick = () => { send({ cmd: "abandon" }); view = "levels"; endSh
 $("again").onclick = () => { endShown = false; view = "play"; $("banner").hidden = true; send({ cmd: "restart" }); };
 
 // ------------------------------------------------------------------ diagnostics panel (hidden; Shift+D for the developer)
+function orientationText(g) {
+  if (!g.orientation_auto) return "تلقائي: مطفي (كما لُعبت)";
+  const n = (x) => (x === null || x === undefined ? "—" : (x * 100).toFixed(1) + "%");
+  const o = { asis: "كما لُعبت", mirror: "معكوسة", side: "كلمة جهة: كما لُعبت دائماً" }[g.orientation] || g.orientation;
+  return `${o} (احتمال الكلمة: كما لُعبت ${n(g.p_as_played)}، معكوسة ${n(g.p_mirrored)})`;
+}
 function fillDiagnostics(res) {
   const g = res.diagnostics, row = (a, b) => `<tr><td>${a}</td><td>${b}</td></tr>`;
   $("diag-table").innerHTML =
@@ -286,6 +292,8 @@ function fillDiagnostics(res) {
     row("اليد برا الصورة (من فريمات الإشارة)", `${g.hands_out_pct}%`) +
     row("sign_found (اكتُشفت إشارة)", g.sign_found ? "نعم" : "لا (استُخدم التسجيل كله)") +
     row("مستوى اليد المرفوعة", g.raise_level) +
+    row("الاتجاه المستخدم", orientationText(g)) +
+    row("المدة (فريمات الإشارة → الهدف)", g.duration_normalize ? `${g.segment_frames} → ${g.warped_to || "—"}` : `بدون توحيد (${g.segment_frames})`) +
     row("المحاولة محفوظة", res.saved_as || "—");
 }
 function setDev(on) {

@@ -62,3 +62,33 @@ Per attempt (word 0290, dataset: left hand moves in 38% of the videos, i.e. the 
 
 Not done (proposals): choose the orientation (as played / mirrored) by the confidence of the model for every attempt; cut a window of about 1-2 s around the strongest movement instead of the longest segment.
 Limits: 8 attempts of one player; the orientation test uses the final model, which has seen every dataset video.
+
+## Automatic orientation (a) and duration normalisation (b): measured, both OFF by default
+
+Code: `src/game/variants.py` (+ `prepare_data.mirror_sample / warp_sample`), settings in `src/game/game_config.json` (`orientation.auto`, `duration.normalize`), median lengths in
+`src/game/word_lengths.json` (`scripts/make_word_lengths.py`: median frames of all videos of each word; overall median 36 frames = 1.2 s; the player's cut signs here were 88-149 frames).
+The diagnostics panel shows which orientation was chosen (probability of the word as played / mirrored) and the warp length.
+Measurement: `scripts/orientation_duration_eval.py` (full output: `docs/evidence/orientation_duration.md`).
+
+- **(a)** the cut sign is classified as played and mirrored; the orientation with the higher probability of the REQUESTED word is used. Side words 0259, 0260, 0273-0288 are never mirrored.
+- **(b)** the cut sign is time-warped to the median length of the requested word before the model (longer signs are squeezed, shorter stretched).
+- Acceptance = at least 1 star (the requested word in the top 3). Correct acceptance: the requested word is the true word. False acceptance: exact mean over the 150 wrong words as the requested word.
+- Dataset: the three leave-one-signer-out `cnn_transformer` runs without flip, **every 3rd test video** of the held-out person (5,857 videos; the full 17.5k took too long). The word medians use all persons, so there is a small leak for the held-out person (a median length only).
+
+| | none | (a) orientation | (b) duration | (a)+(b) |
+|---|---|---|---|---|
+| **8 game attempts** (final model): correct acceptance | 25.0% (2/8) | **87.5% (7/8)** | 25.0% | **87.5%** |
+| 8 attempts: false acceptance | 1.8% | 2.4% | 2.2% | 2.8% |
+| **dataset, 3 held-out persons**: correct acceptance | 88.6% | 89.2% | 88.8% | 89.4% |
+| dataset: top-1 | 76.3% | 77.5% | 76.8% | 78.1% |
+| dataset: **false acceptance (all wrong words)** | 1.4% | 2.5% | 1.5% | 2.6% |
+| dataset: false acceptance (wrong words of the same world) | 2.4% | **4.0%** | 2.6% | **4.2%** |
+| dataset: videos where the mirrored orientation was chosen (true word) | 0% | 9.8% | 0% | 9.7% |
+
+Reading:
+- (a) is what fixes the attempts: the 5 failed attempts of "0290" become top-1 mirrored, the two good ones stay as they are, and "0291" (تفضل, a side-independent problem) stays rejected. On held-out dataset signers it adds +0.6 points of correct acceptance and +1.2 top-1, because it also picks the mirrored orientation for ~10% of their videos.
+- The price of (a) is false acceptance: from 1.4% to 2.5% over all wrong words (below 3%), but **4.0% for wrong words of the same world** (4.2% with (b)), above 3%, since the rule gets two tries (the better of two orientations).
+- (b) alone does not help: +0.2 points on the dataset and 0 of 8 on the attempts; the model already sees a time-normalised sign (the cut sign is subsampled to 64 frames), so the duration is not what makes the attempts fail; the wrong hand is.
+- Held-out persons separately (correct / false): 01 90.4/2.5 (a), 02 87.0/2.5, 03 92.1/2.4.
+- Because the false acceptance within the same world is above 3%, **both options stay off by default**; they are in the config for the decision (`"auto": true`).
+

@@ -37,7 +37,7 @@ import numpy as np  # noqa: E402
 import live_demo as ld  # noqa: E402
 import prepare_data as pp  # noqa: E402
 import sign_logic as sl  # noqa: E402
-from game import logic, readiness  # noqa: E402
+from game import logic, readiness, variants  # noqa: E402
 
 ROOT = HERE.parent.parent
 DEFAULT_CHECKPOINT = ROOT / "outputs" / "runs" / "final_all_persons_cnn_transformer_noflip_n23" / "best.pt"
@@ -55,6 +55,7 @@ class Engine:
         self.worlds = logic.build_worlds(self.cfg, {k: list(v) for k, v in self.names.items()})
         self.progress = logic.Progress(progress_path)
         self.model, self.classes = ld.load_model(checkpoint)
+        self.variants = variants.Variants(self.cfg.orientation, self.cfg.duration)
         self.camera, self.video, self.flipped, self.preview_width = camera, video, dominant_hand == "right", preview_width
         self.attempts_dir, self.resolution = (Path(attempts_dir) if attempts_dir else None), tuple(resolution)
         self._reference = reference
@@ -216,6 +217,24 @@ class Engine:
         i0 = next(i for i, f in enumerate(frames) if f is best[0])
         return best, True, i0, i0 + len(best)
 
+    def _predict(self, raw, word):
+        """Top words of the cut sign for the requested word: with the optional automatic orientation (as played / mirrored: the one that gives the
+        requested word the higher probability) and duration normalisation (variants.py). Returns (top list, info for the diagnostics panel)."""
+        s = pp.preprocess_arrays(raw["pose"], raw["hands"], raw["hand_found"], raw["frame_wh"], raw["pose_found"], raw["hand_label"],
+                                 timestamps=raw.get("timestamps"))
+        v = self.variants
+        info = dict(orientation_auto=v.auto_orientation, duration_normalize=v.normalize, orientation="off", p_as_played=None, p_mirrored=None, warped_to=None)
+        if s is None:
+            return None, info
+        P, orients, vi = v.classify(self.model, s, word)
+        k = self.classes.index(word)
+        pick = int(np.argmax(P[:, k]))
+        p = P[pick]
+        top_i = np.argsort(-p)[:TOP_K]
+        info.update(orientation=("side" if v.auto_orientation and word in v.side else orients[pick]), warped_to=vi["warped_to"], p_as_played=round(float(P[0, k]), 4),
+                    p_mirrored=round(float(P[1, k]), 4) if len(orients) > 1 else None)
+        return [(self.classes[int(i)], float(p[i])) for i in top_i], info
+
     def _diagnostics(self, frames, seg, found, i0, i1, raw_seg):
         """Numbers for the diagnostics panel of the page."""
         ts = np.array([f["t"] for f in frames])
@@ -253,13 +272,14 @@ class Engine:
         out_frac = float(np.mean([f.get("hand_out", False) for f in seg])) if seg else 0.0
         if out_frac >= self.cfg.position.get("hand_out_max_fraction", 0.10):
             return self._invalid_attempt(att, frames, seg, found, i0, i1, out_frac, level)
-        top, raw_seg = None, None
+        top, raw_seg, vinfo = None, None, {}
         if len(seg) >= 2:
             raw_seg = sl.stack_frames(seg, self.wh, 30.0)
-            top = ld.predict(self.model, self.classes, raw_seg, TOP_K)
+            top, vinfo = self._predict(raw_seg, word.id)
         res = logic.evaluate(top or [], word.id, self.cfg, word.challenge)
         diag = self._diagnostics(frames, seg, found, i0, i1, raw_seg)
         diag["raise_level"] = round(level, 2)
+        diag.update(vinfo if raw_seg is not None else {})
         with self.lock:
             self.round.submit(res)
             if self.round.status != "playing":

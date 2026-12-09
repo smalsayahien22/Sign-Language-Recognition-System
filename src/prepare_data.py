@@ -249,6 +249,42 @@ def augment(s, rng, p_flip=0.5, scale=(0.9, 1.1), rot_deg=10.0, crop=(0.8, 1.0))
     return dict(pose=pose, hands=hands, hand_mask=hm, hand_interp=hi)
 
 
+def mirror_sample(s):
+    """Left-right mirror of a preprocessed sample (the flip of augment(): x -> -x, left/right pose points and hand slots swapped). Returns a new dict."""
+    pose, hands = s["pose"].copy(), s["hands"].copy()
+    pose[..., 0] *= -1
+    hands[..., 0] *= -1
+    for i, j in FLIP_PAIRS:
+        pose[:, [i, j]] = pose[:, [j, i]]
+    out = dict(s)
+    out.update(pose=pose, hands=hands[:, ::-1].copy())
+    for k in ("hand_mask", "hand_interp", "found_assigned", "hand_filtered", "hand_reassigned"):
+        if k in s:
+            out[k] = s[k][:, ::-1].copy()
+    return out
+
+
+def warp_sample(s, n):
+    """Time-warp a preprocessed sample to n frames (the whole sign is stretched / squeezed to n frames, 30 fps grid).
+    Pose and hands are linearly interpolated (a hand only between two frames where it is present, else the nearest frame); masks take the nearest frame."""
+    T = len(s["pose"])
+    n = max(2, int(n))
+    if T == n:
+        return s
+    pos = np.linspace(0, T - 1, n)
+    i0 = np.floor(pos).astype(int)
+    i1 = np.minimum(i0 + 1, T - 1)
+    w = (pos - i0).astype(np.float32)
+    near = np.rint(pos).astype(int)
+    pose = s["pose"][i0] * (1 - w)[:, None, None] + s["pose"][i1] * w[:, None, None]
+    hm = s["hand_mask"]
+    both = (hm[i0] & hm[i1])[:, :, None, None] if hm.dtype == bool else ((hm[i0] > 0) & (hm[i1] > 0))[:, :, None, None]
+    lerp = s["hands"][i0] * (1 - w)[:, None, None, None] + s["hands"][i1] * w[:, None, None, None]
+    hands = np.where(both, lerp, s["hands"][near])
+    out = dict(pose=pose.astype(np.float32), hands=hands.astype(np.float32), hand_mask=hm[near], hand_interp=s["hand_interp"][near])
+    return out
+
+
 def fix_length(s, n=SEQ_LEN):
     """T > n: uniform subsampling. T < n: zero-pad at the end (keeps real speed). Returns arrays + frame_mask."""
     T = len(s["pose"])

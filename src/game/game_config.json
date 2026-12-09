@@ -30,6 +30,14 @@
     "wrist_vis_min": 0.3,
     "hand_out_max_fraction": 0.1
   },
+  "orientation": {
+    "auto": false,
+    "side_words": ["0259", "0260", "0273-0288"]
+  },
+  "duration": {
+    "normalize": false,
+    "file": "word_lengths.json"
+  },
   "worlds": [
     {
       "id": "greetings",
