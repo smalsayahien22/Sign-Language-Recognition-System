@@ -129,6 +129,56 @@ def fig_curves(runs, model, label, path):
     plt.close(fig)
 
 
+def parse_orientation(md_path):
+    """Numbers of docs/evidence/orientation_duration.md: {'attempts': [(correct, false) x 5 cases], 'dataset': [...], 'same_world': [...], 'cases': [names]}"""
+    import re
+    t = Path(md_path).read_text(encoding="utf-8").splitlines()
+    pair = lambda row: [tuple(float(x) for x in re.findall(r"([\d.]+)%", c)) for c in row.split("|")[3:-1]]
+    att = next(r for r in t if r.startswith("| all 8 attempts"))
+    ds = next(r for r in t if r.startswith("| all three") and "/" in r.split("|")[3] and "top-1" not in r)
+    rows_all = [r for r in t if r.startswith("| all three")]
+    head = next(r for r in t if r.startswith("| group | n |"))
+    cases = [c.split(":")[0].strip() for c in head.split("|")[3:-1]]
+    same = [tuple(float(x) for x in re.findall(r"([\d.]+)%", c)) for c in rows_all[1].split("|")[2:-1]]
+    return dict(cases=cases, attempts=pair(att), dataset=pair(rows_all[0]), same_world=[x[1] for x in same])
+
+
+def fig_orientation(o, path):
+    names = [shape("بدون شي"), shape("(أ) معكوس عادي"), shape("(أ') معكوس مشدّد"), shape("(ب) توحيد المدة"), shape("(أ')+(ب)")]
+    fig, axs = plt.subplots(1, 2, figsize=(15, 5.6))
+    x, w = np.arange(5), 0.38
+    ax = axs[0]
+    for j, (key, lab, col) in enumerate((("attempts", "محاولاتي (8)", "#1971C2"), ("dataset", "الداتا (شخص غائب)", "#2B8A3E"))):
+        v = [p[0] for p in o[key]]
+        ax.bar(x + (j - .5) * w, v, w, color=col, label=shape(lab))
+        for xi, y in zip(x + (j - .5) * w, v):
+            ax.text(xi, y + 1.2, f"{y:.1f}", ha="center", fontsize=9)
+    ax.set_xticks(x, names, fontsize=9)
+    ax.set_ylim(0, 105)
+    ax.set_title(shape("القبول الصحيح %  (كلما أعلى أحسن)"), fontsize=13)
+    ax.legend(loc="upper left")
+    ax.grid(axis="y", alpha=.3)
+    ax = axs[1]
+    series = (("attempts", [p[1] for p in o["attempts"]], "محاولاتي: كل الكلمات الغلط", "#1971C2"),
+              ("dataset", [p[1] for p in o["dataset"]], "الداتا: كل الكلمات الغلط", "#2B8A3E"),
+              ("same", o["same_world"], "الداتا: كلمات غلط من نفس العالم", "#E8590C"))
+    w = 0.27
+    for j, (_k, v, lab, col) in enumerate(series):
+        ax.bar(x + (j - 1) * w, v, w, color=col, label=shape(lab))
+        for xi, y in zip(x + (j - 1) * w, v):
+            ax.text(xi, y + .08, f"{y:.1f}", ha="center", fontsize=8)
+    ax.axhline(3.0, color="red", ls="--", lw=1.5)
+    ax.text(-0.48, 3.06, shape("حد 3%"), color="red", ha="left", fontsize=10)
+    ax.set_xticks(x, names, fontsize=9)
+    ax.set_title(shape("القبول الغلط %  (كلما أقل أحسن)"), fontsize=13)
+    ax.legend(loc="upper left", fontsize=9)
+    ax.grid(axis="y", alpha=.3)
+    fig.suptitle(shape("الاتجاه التلقائي وتوحيد المدة: القبول الصحيح والغلط"), fontsize=15)
+    fig.tight_layout()
+    fig.savefig(path, dpi=130)
+    plt.close(fig)
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser()
@@ -142,6 +192,9 @@ def main():
     fig_models(runs, out / "01_model_comparison_ar.png")
     fig_curves(runs, "cnn_transformer", "CNN + Transformer", out / "02_curves_cnn_transformer_noflip_ar.png")
     fig_curves(runs, "gru", "GRU", out / "03_curves_gru_noflip_ar.png")
+    md = ROOT / "docs" / "evidence" / "orientation_duration.md"
+    if md.exists():
+        fig_orientation(parse_orientation(md), out / "23_orientation_results_ar.png")
     t = table(runs)
     (out / "_results_table.md").write_text(t, encoding="utf-8")
     print(t)
