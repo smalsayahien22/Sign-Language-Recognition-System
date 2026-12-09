@@ -65,7 +65,8 @@ const base = (o) => ({ phase: 'idle', time_left: 0, attempt_seconds: 5, countdow
   ready: { ok: true, message: 'تمام، ابقَ هيك' }, round: rnd({}), ...o });
 const sample = { success: true, stars: 3, points: 30, challenge: false, top3: [{ ar: 'يسمع', prob: .74 }, { ar: 'يشم', prob: .1 }], nearest_wrong: { ar: 'يشم' }, sign_found: true, saved_as: 'x.npz',
   diagnostics: { hands_out_pct: 3.2, segment_frames: 33, frames_recorded: 150, fps: 28.5, camera_fps: 30.1, hand_detection_left: 87.9, hand_detection_right: 72.7,
-                 shoulders_stayed_visible: true, shoulders_visible_pct: 100, sign_found: true, raise_level: 0.7 }, round: rnd({}) };
+                 shoulders_stayed_visible: true, shoulders_visible_pct: 100, sign_found: true, raise_level: 0.7,
+                 orientation_auto: true, orientation: 'mirror', p_as_played: 0.02, p_mirrored: 0.74, duration_normalize: true, warped_to: 35 }, round: rnd({}) };
 const tick = (s) => { $('cam').src = 'data:image/jpeg;base64,' + window.__cam; render(s); };
 """
 
@@ -188,7 +189,7 @@ def main():
         "recording": o["recording"]["recHidden"] is False and o["recording"]["fill"].startswith("4") and o["recording"]["overlay"] == "ابدأ!",
         "hand out": o["handout"]["msg"] == "يدك برا الصورة!" and o["handout"]["boxClass"],
         "judging": o["evaluating"]["judge"] and o["evaluating"]["recHidden"],
-        "correct": "برافو" in o["correct"]["banner"] and "ok" in o["correct"]["cls"] and o["correct"]["confetti"] == 14 and o["correct"]["label"] == "الكلمة التالية" and o["correct"]["diagRows"] == 9 and "28.5" in o["correct"]["diagText"],
+        "correct": "برافو" in o["correct"]["banner"] and "ok" in o["correct"]["cls"] and o["correct"]["confetti"] == 14 and o["correct"]["label"] == "الكلمة التالية" and o["correct"]["diagRows"] == 11 and "28.5" in o["correct"]["diagText"] and "معكوسة" in o["correct"]["diagText"],
         "diagnostics hidden by default, shown by Shift+D": o["correct"]["panelHidden"] and o["correct"]["diagLineHidden"] and o["dev"]["panelHidden"] is False and o["dev"]["diagLineHidden"] is False,
         "wrong": "انكسر قلب" in o["wrong"]["banner"] and "يشم" in o["wrong"]["banner"] and "bad" in o["wrong"]["cls"],
         "invalid": "برا الصورة" in o["invalid"]["banner"] and "warn" in o["invalid"]["cls"],
