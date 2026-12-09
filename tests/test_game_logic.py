@@ -110,7 +110,7 @@ def test_every_limit_comes_from_the_config():
 
 
 def test_config_file_has_the_agreed_values():
-    assert (CFG.hearts, CFG.attempt_seconds, CFG.countdown_seconds) == (3, 5.0, 3.0)
+    assert (CFG.hearts, CFG.attempt_seconds, CFG.countdown_seconds) == (7, 5.0, 3.0)
     assert CFG.challenge_mean_acc_threshold == 0.65
     assert (CFG.three_stars_min_prob, CFG.one_star_top_k) == (0.5, 3)
     assert len(CFG.worlds) == 7
@@ -126,9 +126,9 @@ def play(rnd, ok):
 def test_round_hearts_points_and_progress(worlds):
     # why: a failure costs a heart and repeats the word; a success scores and moves on
     rnd = logic.Round(worlds[0], CFG)                      # greetings: 4 words
-    assert (rnd.hearts, rnd.points, rnd.progress, rnd.status) == (3, 0, (0, 4), "playing")
+    assert (rnd.hearts, rnd.points, rnd.progress, rnd.status) == (7, 0, (0, 4), "playing")
     first = rnd.current_word
-    assert play(rnd, False) == "playing" and rnd.hearts == 2 and rnd.current_word == first and rnd.progress == (0, 4)
+    assert play(rnd, False) == "playing" and rnd.hearts == 6 and rnd.current_word == first and rnd.progress == (0, 4)
     play(rnd, True)
     assert rnd.index == 1 and rnd.points > 0 and rnd.stars[first.id] == 3 and rnd.progress == (1, 4)
     assert rnd.current_word != first
@@ -136,7 +136,7 @@ def test_round_hearts_points_and_progress(worlds):
 
 def test_round_lost_when_the_hearts_are_gone(worlds):
     rnd = logic.Round(worlds[1], CFG)
-    for _ in range(3):
+    for _ in range(CFG.hearts):
         status = play(rnd, False)
     assert status == "lost" and rnd.hearts == 0 and rnd.current_word is None
     with pytest.raises(RuntimeError):
@@ -147,7 +147,7 @@ def test_round_won_after_all_words(worlds):
     rnd = logic.Round(worlds[0], CFG)
     for _ in range(4):
         status = play(rnd, True)
-    assert status == "won" and rnd.progress == (4, 4) and rnd.hearts == 3 and rnd.current_word is None
+    assert status == "won" and rnd.progress == (4, 4) and rnd.hearts == 7 and rnd.current_word is None
     expected = sum(CFG.points[3] * (CFG.challenge_multiplier if w.challenge else 1) for w in worlds[0].words)
     assert rnd.points == expected
 
@@ -163,7 +163,7 @@ def test_round_to_dict_is_json_ready(worlds):
     rnd = logic.Round(worlds[0], CFG)
     play(rnd, True)
     d = json.loads(json.dumps(rnd.to_dict()))
-    assert d["hearts"] == 3 and d["max_hearts"] == 3 and d["progress"] == [1, 4] and d["status"] == "playing"
+    assert d["hearts"] == 7 and d["max_hearts"] == 7 and d["progress"] == [1, 4] and d["status"] == "playing"
     assert d["word"]["id"] == rnd.current_word.id and set(d["word"]) == {"id", "ar", "en", "challenge"}
 
 
