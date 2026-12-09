@@ -43,11 +43,14 @@ py -3.11 -m venv .venv
 فك الضغط **جوّا مجلد المشروع** (`Isharati`)، ووافق على دمج المجلدات. أسهل طريقة بـ PowerShell (إذا الـ zip على سطح المكتب):
 ```
 Expand-Archive -Path "$HOME\Desktop\Isharati_Team_Pack.zip" -DestinationPath . -Force
+git checkout -- requirements-game.txt
 ```
+(السطر الأخير بيرجّع `requirements-game.txt` لنسخة git، عشان `git status` يضل نظيف وما يتعارض مع `git pull` بعدين.)
 بعدها لازم يصير عندك:
 - `outputs\runs\final_all_persons_cnn_transformer_noflip_n23\best.pt`: المودل النهائي.
 - `game_data\reference_skeletons\`: 151 ملف، لكل كلمة ملف فيه نقاط الهيكل بس (بدون فيديو ولا وجوه).
-- `requirements-game.txt`: نفس الملف اللي بالمشروع.
+- `requirements-game.txt`: نفس الملف اللي بالمشروع (نسخة احتياطية).
+- `game_data\README_PACK.txt`: ملاحظة صغيرة عن الـ zip.
 
 ## 6) تأكد إنه كل شي جاهز
 ```

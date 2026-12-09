@@ -7,7 +7,7 @@ The zip keeps the paths of the project, so it is extracted INTO the project fold
   game_data/reference_skeletons/<word>.npz                            per word: the keypoints (pose, hands, hand mask) of its reference clip, numbers only
                                                                       (no video, no picture, no face), so the reference skeleton works without the KArSL data
   requirements-game.txt                                               the packages of the game
-  README.txt                                                          where to extract it
+  game_data/README_PACK.txt                                           where to extract it (inside game_data/, which git ignores)
 Needs the extracted features (config.local.json) on THIS computer, to read the reference clips.
 """
 import argparse
@@ -50,12 +50,12 @@ def main():
             z.write(tmp, f"game_data/reference_skeletons/{w}.npz")
             tmp.unlink()
         z.write(ROOT / "requirements-game.txt", "requirements-game.txt")
-        z.writestr("README.txt", README)
+        z.writestr("game_data/README_PACK.txt", README)
     with zipfile.ZipFile(out) as z:
         names = z.namelist()
-        bad = [n for n in names if n.startswith("game_data/") and np.load(z.open(n), allow_pickle=False).files != ["pose", "hands", "hand_mask"]]
+        bad = [n for n in names if n.startswith("game_data/reference_skeletons/") and np.load(z.open(n), allow_pickle=False).files != ["pose", "hands", "hand_mask"]]
         assert not bad, bad
-    print(f"{out}: {out.stat().st_size / 1e6:.1f} MB, {len(names)} files: model, {len(skeletons)} reference skeletons (keypoint numbers only), requirements-game.txt, README.txt")
+    print(f"{out}: {out.stat().st_size / 1e6:.1f} MB, {len(names)} files: model, {len(skeletons)} reference skeletons (keypoint numbers only), requirements-game.txt, game_data/README_PACK.txt")
 
 
 if __name__ == "__main__":
