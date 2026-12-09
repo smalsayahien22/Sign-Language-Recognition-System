@@ -92,3 +92,15 @@ def test_silhouette_for_the_page():
 def test_challenge_rule_and_config_are_consistent():
     cfg = logic.load_config()
     assert cfg.countdown_seconds == 3 and cfg.position["cancel_after_seconds"] > 0
+
+
+def test_low_light_warning_first_with_hysteresis_and_no_check_without_luma():
+    # why: in a dark room the shoulders are lost and the sign is not seen, so the player must hear "light" first, and the message must not flicker
+    chk = checker()
+    assert run(chk, **good(luma=130)).ok                                      # dataset-like light: fine
+    r = run(chk, n=60, **good(luma=40))
+    assert r.code == "low_light" and not r.ok and r.message == readiness.MESSAGES["low_light"] and r.luma < 70
+    assert run(chk, n=60, **good(luma=75)).code == "low_light"                  # between 70 and 80: still warned (hysteresis)
+    assert run(chk, n=60, **good(luma=130)).ok                                  # bright again: cleared
+    assert run(checker(), **good()).ok                                          # luma not measured (video / tests): no light check
+    assert run(checker(), n=60, shoulders=False, luma=30).code == "low_light"   # even when no shoulders are seen

@@ -146,7 +146,7 @@ function render(s) {
   lastState = s;
   const pts = s.total_points;
   $("home-points").textContent = pts; $("levels-points").textContent = pts;
-  $("diag").textContent = `الكاميرا: ${s.camera || "?"} · ${s.camera_fps} إطار/ث` + (s.error ? ` · ${s.error}` : "");
+  $("diag").textContent = `الكاميرا: ${s.camera || "?"} · ${s.camera_fps} إطار/ث (معالجة ${s.proc_fps}) · سطوع ${s.luma}` + (s.gain > 1.05 ? ` (تصحيح ×${s.gain})` : "") + (s.error ? ` · ${s.error}` : "");
   const r = s.round;
   if (!r) {
     clearTimeout(endTimer); endTimer = null; endShown = false; prev.word = null; prev.hearts = null; prev.roundKey = null;

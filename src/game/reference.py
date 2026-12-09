@@ -5,7 +5,8 @@ folder of config.local.json at display time: no video is copied into the reposit
 MediaPipe face detector (models/blaze_face_short_range.tflite) on a crop around the head that follows the face from frame to frame
 and is blurred; if no face is found in the clip the video is NOT shown (the skeleton is used instead), so a face is never shown.
 (b) The skeleton is drawn from the features file of the same clip (no face, no video needed); it is also the automatic fallback when
-the video folder does not exist.
+the video folder does not exist. Without the extracted features too (a teammate's computer), the skeleton comes from the small per-word file
+game_data/reference_skeletons/<word>.npz of the team pack (scripts/make_team_pack.py: only the keypoint numbers of the reference clip, no picture).
 Both are mirrored (like the camera picture the player sees) and returned as a list of JPEG frames that the page plays, loops and slows down.
 """
 import json
@@ -23,6 +24,7 @@ import live_demo as ld  # noqa: E402
 import prepare_data as pp  # noqa: E402
 
 CLIPS = HERE / "reference_clips.json"
+PACK_DIR = HERE.parent.parent / "game_data" / "reference_skeletons"
 FACE_MODEL = HERE.parent.parent / "models" / "blaze_face_short_range.tflite"
 WIDTH = 360
 
@@ -127,7 +129,8 @@ def draw_skeleton_frames(s, width=WIDTH, height=270, scale=62.0):
 
 
 class ReferenceStore:
-    def __init__(self, clips=CLIPS, width=WIDTH):
+    def __init__(self, clips=CLIPS, width=WIDTH, pack_dir=PACK_DIR):
+        self.pack_dir = Path(pack_dir)
         self.clips = json.loads(Path(clips).read_text(encoding="utf-8")) if Path(clips).exists() else {}
         self.width, self.cache, self.lock, self._blur = width, {}, threading.Lock(), None
 
@@ -141,9 +144,24 @@ class ReferenceStore:
         p = pp.feat_path(rel) if rel else None
         return p if p is not None and p.exists() else None
 
+    def pack_path(self, word):
+        p = self.pack_dir / f"{word}.npz"
+        return p if p.exists() else None
+
+    def _sample(self, word):
+        """Preprocessed keypoints of the reference clip: from the features file, else from the team-pack file; None if neither exists."""
+        fp = self.features_path(word)
+        if fp is not None:
+            return pp.preprocess_sample(fp)
+        pk = self.pack_path(word)
+        if pk is None:
+            return None
+        with np.load(pk) as z:
+            return dict(pose=z["pose"].astype(np.float32), hands=z["hands"].astype(np.float32), hand_mask=z["hand_mask"].astype(bool))
+
     def info(self, word):
         return dict(word=word, clip=self.clips.get(word), video_available=self.video_path(word) is not None,
-                    skeleton_available=self.features_path(word) is not None)
+                    skeleton_available=self.features_path(word) is not None or self.pack_path(word) is not None)
 
     def _video_frames(self, word):
         cap = cv2.VideoCapture(str(self.video_path(word)))
@@ -186,11 +204,10 @@ class ReferenceStore:
                         return res
                     except FaceNotFound as e:
                         reason = f"face not found, video not shown ({e})"
-            fp = self.features_path(word)
-            if fp is None:
+            s = self._sample(word)
+            if s is None and self.features_path(word) is None and self.pack_path(word) is None:
                 res = dict(mode="none", fps=30.0, frames=[], fallback=True, reason=reason or "no reference for this word")
             else:
-                s = pp.preprocess_sample(fp)
                 res = dict(mode="skeleton", fps=30.0, frames=draw_skeleton_frames(s) if s else [], fallback=(mode == "video"), reason=reason)
             self.cache[key] = res
             return res

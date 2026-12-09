@@ -37,7 +37,7 @@ import numpy as np  # noqa: E402
 import live_demo as ld  # noqa: E402
 import prepare_data as pp  # noqa: E402
 import sign_logic as sl  # noqa: E402
-from game import logic, readiness, variants  # noqa: E402
+from game import camera_quality as cq, logic, readiness, variants  # noqa: E402
 
 ROOT = HERE.parent.parent
 DEFAULT_CHECKPOINT = ROOT / "outputs" / "runs" / "final_all_persons_cnn_transformer_noflip_n23" / "best.pt"
@@ -48,28 +48,49 @@ TOP_K = 10
 
 class Engine:
     def __init__(self, checkpoint=DEFAULT_CHECKPOINT, cfg=None, camera=0, video=None, dominant_hand="left",
-                 progress_path=None, names_path=None, preview_width=320, attempts_dir=DEFAULT_ATTEMPTS, reference=None,
-                 resolution=(1280, 720)):
+                 progress_path=None, names_path=None, preview_width=None, attempts_dir=DEFAULT_ATTEMPTS, reference=None,
+                 resolution=(1280, 720), jpeg_quality=None, stream_fps=None, auto_tune=None):
         self.cfg = cfg or logic.load_config()
         self.names = ld.load_names(names_path)
         self.worlds = logic.build_worlds(self.cfg, {k: list(v) for k, v in self.names.items()})
         self.progress = logic.Progress(progress_path)
         self.model, self.classes = ld.load_model(checkpoint)
         self.variants = variants.Variants(self.cfg.orientation, self.cfg.duration)
-        self.camera, self.video, self.flipped, self.preview_width = camera, video, dominant_hand == "right", preview_width
+        self.qcfg = cq.with_defaults(self.cfg.camera)
+        for k, v in (("preview_width", preview_width), ("jpeg_quality", jpeg_quality), ("stream_fps", stream_fps), ("auto_tune", auto_tune)):
+            if v is not None:
+                self.qcfg[k] = v
+        self.camera, self.video, self.flipped = camera, video, dominant_hand == "right"
+        self.preview_width, self.jpeg_quality, self.stream_fps = int(self.qcfg["preview_width"]), int(self.qcfg["jpeg_quality"]), float(self.qcfg["stream_fps"])
         self.attempts_dir, self.resolution = (Path(attempts_dir) if attempts_dir else None), tuple(resolution)
         self._reference = reference
         self.lock = threading.RLock()
         self.round, self.phase, self.time_left, self.notice = None, "idle", 0.0, None
         self.last_result, self.result_seq = None, 0
-        self.jpeg, self.error = None, None
-        self.info = dict(camera_fps=0.0, camera="")
+        self.error = None
+        self._preview, self.preview_seq, self._jpeg_cache = None, 0, (-1, None)
+        self.info = dict(camera_fps=0.0, proc_fps=0.0, camera="", luma=0.0, gain=1.0, tune={})
         self._out_hist, self.hand_out_now = deque(maxlen=5), False
         self.checker = readiness.ReadinessChecker(position=self.cfg.position)
         self.ready = readiness.Readiness(False, "no_shoulders", readiness.MESSAGES["no_shoulders"])
         self.clients, self._last_client_t = 0, 0.0
         self._attempt, self._recorded, self._stop, self._thread = None, False, False, None
         self.wh = (640, 480)
+
+    @property
+    def jpeg(self):
+        """JPEG of the latest preview frame, encoded when asked for (in the web server thread, not in the detection loop) and cached per frame."""
+        with self.lock:
+            seq, img = self.preview_seq, self._preview
+            if self._jpeg_cache[0] == seq:
+                return self._jpeg_cache[1]
+        if img is None:
+            return None
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality])
+        data = buf.tobytes() if ok else None
+        with self.lock:
+            self._jpeg_cache = (seq, data)
+        return data
 
     @property
     def reference(self):
@@ -156,7 +177,8 @@ class Engine:
             return dict(phase=self.phase, time_left=round(max(self.time_left, 0.0), 2), attempt_seconds=self.cfg.attempt_seconds,
                         countdown_seconds=self.cfg.countdown_seconds, ready=self.ready.to_dict(), notice=self.notice,
                         round=r.to_dict() if r else None, total_points=self.progress.data["total_points"],
-                        camera_fps=round(self.info["camera_fps"], 1), camera=self.info["camera"],
+                        camera_fps=round(self.info["camera_fps"], 1), camera=self.info["camera"], proc_fps=round(self.info["proc_fps"], 1),
+                        luma=round(self.info["luma"], 1), gain=round(self.info["gain"], 2), tune=self.info["tune"],
                         hand_out=bool(self.hand_out_now and self.phase == "recording"), error=self.error)
 
     def config_payload(self):
@@ -415,7 +437,7 @@ class Engine:
         headroom = float(P[0, 1]) - 0.40 * (sh_px / H)             # top of the head (nose - 0.40 shoulder widths) in frame heights
         return elbows, headroom, wrists
 
-    def _update_ready(self, fr):
+    def _update_ready(self, fr, luma=None):
         ok_sh, sh_px = ld.shoulder_info(fr, self.wh)
         W, H = self.wh
         fr["sh_ok"] = ok_sh
@@ -427,9 +449,9 @@ class Engine:
             cx_raw = float((P[sl.L_SH, 0] + P[sl.R_SH, 0]) / 2)
             cy = float((P[sl.L_SH, 1] + P[sl.R_SH, 1]) / 2)
             elbows, headroom, wrists = self._framing(P, sh_px)
-            self.ready = self.checker.update(True, sh_px / H, 1.0 - cx_raw, cy, sh_px / W, elbows, headroom, wrists)   # displayed x = mirrored
+            self.ready = self.checker.update(True, sh_px / H, 1.0 - cx_raw, cy, sh_px / W, elbows, headroom, wrists, luma)   # displayed x = mirrored
         else:
-            self.ready = self.checker.update(False)
+            self.ready = self.checker.update(False, luma=luma)
 
     def _stream(self):
         if self.video:
@@ -445,30 +467,46 @@ class Engine:
         self.wh = (int(cap.get(3)), int(cap.get(4)))
         det = ld.Detector()
         self.checker.reset()
+        tuner = None
+        if not self.video and self.qcfg["auto_tune"]:
+            tuner = cq.CameraTuner(cap, self.qcfg)
+            self.info["tune"] = tuner.apply()
+            print("camera tuning:", self.info["tune"], flush=True)
+        meter, luma_ema = sl.FpsMeter(30), None
         try:
             for ts, raw in self._frames(cap):
                 if not self._wanted() or self._stop:
                     break
                 if raw is None:
                     continue
+                luma = cq.mean_luma(raw)                              # measured on the camera picture, before any correction
+                luma_ema = luma if luma_ema is None else 0.9 * luma_ema + 0.1 * luma
+                if tuner is not None:
+                    raw = tuner.correct(raw, luma_ema)
+                    self.info["gain"] = tuner.gain
+                self.info["luma"] = luma_ema
+                meter.add(ts)
+                self.info["proc_fps"] = meter.fps
                 fr = det(cv2.flip(raw, 1) if self.flipped else raw, ts * 1000.0)
                 fr["t"] = ts
-                self._update_ready(fr)
-                img = raw.copy()
+                self._update_ready(fr, luma)
+                h, w = raw.shape[:2]
+                pw = self.preview_width                                # resize first, then draw (cheaper, and the lines stay thin)
+                img = cv2.resize(raw, (pw, int(h * pw / w)), interpolation=cv2.INTER_AREA) if pw != w else raw.copy()
                 ld.draw_skeleton(img, fr, self.flipped)
                 img = cv2.flip(img, 1)                              # mirror view for the player
-                h, w = img.shape[:2]
-                img = cv2.resize(img, (self.preview_width, int(h * self.preview_width / w)))
-                ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 70])
-                if ok:
-                    self.jpeg = buf.tobytes()
+                with self.lock:
+                    self._preview = img
+                    self.preview_seq += 1
                 att = self._attempt
                 if att is not None:
                     self._advance_attempt(att, ts, fr)
         finally:
             det.close()
             cap.release()
-            self.jpeg = None
+            with self.lock:
+                self._preview = None
+                self.preview_seq += 1
             self.ready = readiness.Readiness(False, "no_shoulders", readiness.MESSAGES["no_shoulders"])
 
 
@@ -519,14 +557,17 @@ def create_app(engine):
 
         async def sender():
             nonlocal seen
+            last_seq, period = -1, 1.0 / max(float(getattr(engine, "stream_fps", 15)), 1.0)
             while True:
-                jpeg = engine.jpeg
+                seq = getattr(engine, "preview_seq", None)
+                jpeg = engine.jpeg if seq is None or seq != last_seq else None      # a new picture only when there is one
+                last_seq = seq
                 await sock.send_json({"type": "tick", "frame": base64.b64encode(jpeg).decode() if jpeg else None,
                                       "state": engine.state_dict()})
                 if engine.result_seq != seen:
                     seen = engine.result_seq
                     await sock.send_json({"type": "result", "result": engine.last_result})
-                await asyncio.sleep(1 / 15)
+                await asyncio.sleep(period)
 
         async def receiver():
             while True:
@@ -553,6 +594,10 @@ def add_engine_args(a):
     a.add_argument("--camera", type=int, default=0)
     a.add_argument("--resolution", default="1280x720", type=lambda v: tuple(int(x) for x in v.lower().split("x")),
                    help="camera resolution to ask for (default 1280x720; if the camera does not give it, the highest 16:9 one it gives)")
+    a.add_argument("--preview-width", type=int, default=None, help="width of the picture shown in the game (default from game_config.json, 960)")
+    a.add_argument("--jpeg-quality", type=int, default=None, help="JPEG quality of the shown picture, 1-100 (default 90)")
+    a.add_argument("--stream-fps", type=float, default=None, help="pictures per second sent to the page (default 30)")
+    a.add_argument("--no-auto-tune", action="store_true", help="do not touch the camera settings (autofocus / auto exposure) and do not brighten a dark picture")
     a.add_argument("--video", default=None, help="play a video file instead of the camera (tests)")
     a.add_argument("--dominant-hand", choices=["left", "right"], default="left",
                    help="the dataset signers move mostly the LEFT hand; right = flip the frame before MediaPipe")
@@ -564,7 +609,8 @@ def add_engine_args(a):
 
 def make_engine(args):
     return Engine(args.checkpoint, camera=args.camera, video=args.video, dominant_hand=args.dominant_hand, progress_path=args.progress,
-                  attempts_dir=args.attempts, resolution=args.resolution)
+                  attempts_dir=args.attempts, resolution=args.resolution, preview_width=args.preview_width, jpeg_quality=args.jpeg_quality,
+                  stream_fps=args.stream_fps, auto_tune=False if args.no_auto_tune else None)
 
 
 if __name__ == "__main__":

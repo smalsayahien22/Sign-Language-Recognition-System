@@ -1,6 +1,8 @@
 """Position box of the game: is the player sitting where the KArSL signers sat? Pure logic (no camera, no cv2).
 
 Checked every frame from the pose landmarks:
+  0. enough light: the smoothed mean brightness of the camera picture (0-255, before any correction) is at least `low_light_luma`
+     (70; the KArSL videos are 130-144); the warning clears at `low_light_clear` (80), so it does not flicker
   1. both shoulders detected (in at least `shoulders_min_fraction` of the last `shoulders_window` frames)
   2. shoulder width relative to the frame HEIGHT: not smaller than the KArSL p5 (minus `width_margin`) and not larger than
      `width_max_h` (0.45). The keypoints are normalised by the shoulder width, so the distance itself does not matter for the model;
@@ -23,6 +25,7 @@ TARGETS = Path(__file__).with_name("pose_targets.json")
 
 MESSAGES = {
     "ok": "تمام، ابقَ هيك",
+    "low_light": "الإضاءة ضعيفة، زيّد الإضاءة",
     "no_shoulders": "خلّي كتافك ظاهرين",
     "too_far": "قرّب شوي",
     "too_close": "ارجع لورا",
@@ -45,10 +48,11 @@ class Readiness:
     width_w: float = 0.0        # shoulder width / frame width (for the diagnostics)
     cx: float = 0.0             # middle of the shoulders, as displayed (mirror), fraction of the frame width
     cy: float = 0.0             # fraction of the frame height
+    luma: float = 0.0           # smoothed mean brightness of the picture (0 = not measured)
 
     def to_dict(self):
         return dict(ok=self.ok, code=self.code, message=self.message, width_h=round(self.width_h, 3), width_w=round(self.width_w, 3),
-                    cx=round(self.cx, 3), cy=round(self.cy, 3))
+                    cx=round(self.cx, 3), cy=round(self.cy, 3), luma=round(self.luma, 1))
 
 
 def load_targets(path=None):
@@ -74,16 +78,24 @@ class ReadinessChecker:
     def reset(self):
         self._vis = deque(maxlen=int(self.p["shoulders_window"]))
         self._w = self._cx = self._cy = self._ww = None
+        self._luma, self._dark = None, False
 
     def _ema(self, old, new):
         a = self.p["smooth"]
         return new if old is None else (1 - a) * old + a * new
 
-    def update(self, shoulders, width_h=0.0, cx=0.0, cy=0.0, width_w=0.0, elbows_ok=True, headroom=1.0, wrists_in=True):
+    def update(self, shoulders, width_h=0.0, cx=0.0, cy=0.0, width_w=0.0, elbows_ok=True, headroom=1.0, wrists_in=True, luma=None):
         """shoulders: both detected in this frame; width_h / width_w: shoulder width in pixels / frame height / frame width;
         cx, cy: middle of the shoulders as fractions of the DISPLAYED (mirrored) frame; elbows_ok: both elbows visible and inside the frame;
-        headroom: distance from the top of the head to the top edge (fraction of the frame height); wrists_in: both wrists inside."""
+        headroom: distance from the top of the head to the top edge (fraction of the frame height); wrists_in: both wrists inside;
+        luma: mean brightness of this frame (0-255), None = not measured (no light check)."""
+        if luma is not None:
+            self._luma = luma if self._luma is None else 0.9 * self._luma + 0.1 * luma
+            lo, hi = self.p.get("low_light_luma", 70), self.p.get("low_light_clear", 80)
+            self._dark = self._luma < lo or (self._dark and self._luma < hi)
         self._vis.append(bool(shoulders))
+        if self._dark:
+            return self._r("low_light")
         if shoulders:
             self._w, self._ww = self._ema(self._w, width_h), self._ema(self._ww, width_w)
             self._cx, self._cy = self._ema(self._cx, cx), self._ema(self._cy, cy)
@@ -112,4 +124,4 @@ class ReadinessChecker:
         return self._r("ok")
 
     def _r(self, code):
-        return Readiness(code == "ok", code, MESSAGES[code], self._w or 0.0, self._ww or 0.0, self._cx or 0.0, self._cy or 0.0)
+        return Readiness(code == "ok", code, MESSAGES[code], self._w or 0.0, self._ww or 0.0, self._cx or 0.0, self._cy or 0.0, self._luma or 0.0)

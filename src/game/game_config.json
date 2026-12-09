@@ -28,7 +28,18 @@
     "frame_margin": 0.02,
     "elbow_vis_min": 0.5,
     "wrist_vis_min": 0.3,
-    "hand_out_max_fraction": 0.1
+    "hand_out_max_fraction": 0.1,
+    "low_light_luma": 70,
+    "low_light_clear": 80
+  },
+  "camera": {
+    "preview_width": 960,
+    "jpeg_quality": 90,
+    "stream_fps": 30,
+    "auto_tune": true,
+    "software_brightness": true,
+    "target_luma": 125,
+    "max_gain": 2.2
   },
   "orientation": {
     "auto": true,
