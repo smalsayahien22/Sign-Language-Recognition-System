@@ -32,3 +32,4 @@ meeting_pack/
 # game: local player progress
 game_data/
 game_attempts/
+outputs/analysis/tables/word_vectors_cache.npz
