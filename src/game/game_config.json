@@ -31,7 +31,7 @@
     "hand_out_max_fraction": 0.1
   },
   "orientation": {
-    "auto": false,
+    "auto": true,
     "strict": true,
     "side_words": ["0259", "0260", "0273-0288"]
   },

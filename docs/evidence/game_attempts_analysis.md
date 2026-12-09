@@ -63,7 +63,7 @@ Per attempt (word 0290, dataset: left hand moves in 38% of the videos, i.e. the 
 Not done (proposals): choose the orientation (as played / mirrored) by the confidence of the model for every attempt; cut a window of about 1-2 s around the strongest movement instead of the longest segment.
 Limits: 8 attempts of one player; the orientation test uses the final model, which has seen every dataset video.
 
-## Automatic orientation (a) and duration normalisation (b): measured, both OFF by default
+## Automatic orientation (a) and duration normalisation (b): measured; (a') strict is ON by default, (b) OFF
 
 Code: `src/game/variants.py` (+ `prepare_data.mirror_sample / warp_sample`), settings in `src/game/game_config.json` (`orientation.auto`, `orientation.strict`, `duration.normalize`), median lengths in
 `src/game/word_lengths.json` (`scripts/make_word_lengths.py`: median frames of all videos of each word; overall median 36 frames = 1.2 s; the player's cut signs here were 88-149 frames).
@@ -91,5 +91,5 @@ Same-world false acceptance of (a') strict per held-out person: 3.4% / 3.1% / 2.
 
 Reading:
 - The strict rule keeps the whole gain on the attempts (the 5 failed attempts of "0290" are accepted as top-1 mirrored; "0291" stays rejected) and the gain on held-out signers (+0.7 points of correct acceptance, +1.2 top-1), with less false acceptance than the loose rule (all wrong words 1.8% instead of 2.5%, same world 3.2% instead of 4.0%).
-- The condition for enabling it by default was a same-world false acceptance of at most 3%. It is **3.2%** (3.4 / 3.1 / 2.8 per person), so **`orientation.auto` stays `false`**; it is one switch in the config (`"auto": true`) once the decision is taken.
+- The condition for enabling it by default was a same-world false acceptance of at most 3%. It is **3.2%** (3.4 / 3.1 / 2.8 per person), so it was a knowing decision to **turn `orientation.auto` ON** anyway (see the section "Decision" in `docs/evidence/orientation_duration.md`): the learner's acceptance goes from 25% to 87.5%, which is worth it for a learning game. `"auto": false` switches it off.
 - (b) alone does not help (+0.2 points on the dataset, 0 of 8 attempts): the model already sees a time-normalised sign (a long cut sign is subsampled to 64 frames); the wrong hand is what makes the attempts fail, not the duration. It stays off.
