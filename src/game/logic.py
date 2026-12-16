@@ -32,6 +32,7 @@ class GameConfig:
     challenge_mean_acc_threshold: float = 0.65
     unlock_completion_fraction: float = 0.7
     position: dict = field(default_factory=dict)    # limits of the position box (see readiness.py)
+    calibration: dict = field(default_factory=dict)  # camera calibration (calibration.py): dataset_view, hold_seconds, auto_prompt
     camera: dict = field(default_factory=dict)       # preview quality and automatic camera tuning (camera_quality.py)
     orientation: dict = field(default_factory=dict)  # automatic orientation (variants.py): auto, side_words
     duration: dict = field(default_factory=dict)     # duration normalisation (variants.py): normalize
@@ -45,7 +46,7 @@ def load_config(path=None):
         three_stars_min_prob=float(d["stars"]["three_stars_min_prob"]), one_star_top_k=int(d["stars"]["one_star_top_k"]),
         points={int(k): int(v) for k, v in d["points"].items()}, challenge_multiplier=int(d["challenge_multiplier"]),
         challenge_mean_acc_threshold=float(d["challenge_mean_acc_threshold"]),
-        unlock_completion_fraction=float(d["unlock_completion_fraction"]), position=dict(d.get("position", {})), camera=dict(d.get("camera", {})), orientation=dict(d.get("orientation", {})),
+        unlock_completion_fraction=float(d["unlock_completion_fraction"]), position=dict(d.get("position", {})), camera=dict(d.get("camera", {})), calibration=dict(d.get("calibration", {})), orientation=dict(d.get("orientation", {})),
         duration=dict(d.get("duration", {})), worlds=tuple(d["worlds"]))
 
 

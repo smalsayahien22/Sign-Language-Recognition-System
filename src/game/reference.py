@@ -105,13 +105,14 @@ def _jpeg(img):
     return buf.tobytes()
 
 
-def draw_skeleton_frames(s, width=WIDTH, height=270, scale=62.0):
-    """Frames of a moving skeleton from preprocess_sample() output (coordinates in shoulder widths), mirrored."""
+def draw_skeleton_frames(s, width=WIDTH, height=270, scale=62.0, mirror=True):
+    """Frames of a moving skeleton from preprocess_sample() output (coordinates in shoulder widths), mirrored (or not: mirror=False)."""
     out = []
     origin = np.array([width / 2, height * 0.42])
     for t in range(len(s["pose"])):
         img = np.full((height, width, 3), 32, np.uint8)
-        pt = lambda xy: tuple((origin + np.array([-xy[0], xy[1]]) * scale).astype(int))       # mirrored x
+        sx = -1.0 if mirror else 1.0
+        pt = lambda xy: tuple((origin + np.array([sx * xy[0], xy[1]]) * scale).astype(int))       # mirrored x
         P = s["pose"][t]
         for a, b in ld.POSE_EDGES:
             cv2.line(img, pt(P[a]), pt(P[b]), (200, 200, 0), 3)
@@ -163,7 +164,7 @@ class ReferenceStore:
         return dict(word=word, clip=self.clips.get(word), video_available=self.video_path(word) is not None,
                     skeleton_available=self.features_path(word) is not None or self.pack_path(word) is not None)
 
-    def _video_frames(self, word):
+    def _video_frames(self, word, mirror=True):
         cap = cv2.VideoCapture(str(self.video_path(word)))
         fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
         frames = []
@@ -181,14 +182,15 @@ class ReferenceStore:
         out = []
         for f, b in zip(frames, boxes):
             f = FaceBlur.blur(f, b)
-            f = cv2.flip(f, 1)                                        # mirror, like the camera picture
+            if mirror:
+                f = cv2.flip(f, 1)                                    # mirror, like the camera picture
             h, w = f.shape[:2]
             out.append(_jpeg(cv2.resize(f, (self.width, int(h * self.width / w)), interpolation=cv2.INTER_AREA)))
         return out, fps
 
-    def get(self, word, mode="video"):
+    def get(self, word, mode="video", mirror=True):
         """dict(mode, fps, frames [JPEG bytes], fallback, reason). mode 'video' falls back to the skeleton (never to an unblurred face)."""
-        key = (word, mode)
+        key = (word, mode, bool(mirror))
         with self.lock:
             if key in self.cache:
                 return self.cache[key]
@@ -198,7 +200,7 @@ class ReferenceStore:
                     reason = "video folder not found (config.local.json karsl_dir) or no clip for this word"
                 else:
                     try:
-                        frames, fps = self._video_frames(word)
+                        frames, fps = self._video_frames(word, mirror)
                         res = dict(mode="video", fps=fps, frames=frames, fallback=False, reason=None)
                         self.cache[key] = res
                         return res
@@ -208,6 +210,6 @@ class ReferenceStore:
             if s is None and self.features_path(word) is None and self.pack_path(word) is None:
                 res = dict(mode="none", fps=30.0, frames=[], fallback=True, reason=reason or "no reference for this word")
             else:
-                res = dict(mode="skeleton", fps=30.0, frames=draw_skeleton_frames(s) if s else [], fallback=(mode == "video"), reason=reason)
+                res = dict(mode="skeleton", fps=30.0, frames=draw_skeleton_frames(s, mirror=mirror) if s else [], fallback=(mode == "video"), reason=reason)
             self.cache[key] = res
             return res

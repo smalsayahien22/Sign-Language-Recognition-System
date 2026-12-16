@@ -43,7 +43,8 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 .icon-btn { width: 48px; height: 48px; border-radius: 14px; background: var(--panel); color: #fff; display: flex; align-items: center; justify-content: center; }
 .icon-btn:hover { background: var(--path2); }
 .mute { position: fixed; bottom: 16px; left: 16px; z-index: 50; width: 46px; height: 46px; border-radius: 50%; background: var(--panel); color: #fff; font-size: 22px; box-shadow: 0 4px 0 #1C1150; }
-.conn { position: fixed; bottom: 26px; left: 72px; z-index: 50; width: 12px; height: 12px; border-radius: 50%; }
+.gear { left: 72px; }
+.conn { position: fixed; bottom: 26px; left: 128px; z-index: 50; width: 12px; height: 12px; border-radius: 50%; }
 .conn.on { background: var(--green); } .conn.off { background: var(--red); }
 
 /* ---------- home ---------- */
@@ -175,6 +176,29 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 .rw.ok { background: #E3F7EC; color: #14532D; } .rw.no { background: #FFE3E6; color: #8F1D1D; } .rw.na { background: #EFE9F7; color: #7A6BAA; }
 .res-btn { flex: 1; height: 60px; border-radius: 18px; font-size: 22px; font-weight: 800; }
 .res-btn.btn-ink { font-size: 20px; font-weight: 700; box-shadow: 0 6px 0 #160C45; }
+
+/* ---------- settings / calibration / preview toggle ---------- */
+.modal { position: fixed; inset: 0; z-index: 100; background: rgba(18,10,51,.82); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.modal-card { width: 100%; max-width: 560px; border-radius: 24px; background: var(--panel); padding: 24px 28px; display: flex; flex-direction: column; gap: 16px; }
+.modal-card h2 { margin: 0; font-size: 26px; font-weight: 800; }
+.set-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 2px solid var(--path); }
+.set-label { font-size: 19px; font-weight: 700; flex: 1 1 140px; }
+.set-note { flex: 1 1 100%; font-size: 14px; color: var(--muted2); }
+.set-status { font-size: 16px; color: var(--muted); }
+.seg { display: flex; gap: 8px; }
+.seg-btn { min-width: 84px; height: 44px; border-radius: 14px; font-size: 17px; font-weight: 700; background: var(--bg); color: #fff; box-shadow: 0 4px 0 #160C45; }
+.seg-btn.on { background: var(--yellow); color: var(--bg); box-shadow: 0 4px 0 var(--yellow-d); }
+.close-btn { align-self: flex-start; min-width: 110px; }
+.calib-card { max-width: 720px; text-align: center; align-items: stretch; }
+.calib-ask { margin: 0; font-size: 26px; font-weight: 700; } .calib-ask b { color: var(--yellow); }
+.calib-cam { aspect-ratio: 16 / 9; border-radius: 18px; overflow: hidden; background: var(--cam); }
+.calib-cam img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.calib-bar { height: 16px; border-radius: 999px; background: var(--bg); overflow: hidden; }
+#calib-fill { height: 100%; width: 0; background: var(--green); border-radius: 999px; transition: width .15s linear; }
+.calib-msg { font-size: 20px; font-weight: 700; min-height: 30px; }
+.calib-msg.done { color: #7CF2D0; }
+.calib-buttons { display: flex; gap: 12px; justify-content: center; }
+.preview-toggle { position: absolute; top: 10px; left: 10px; z-index: 5; height: 38px; padding: 0 14px; border-radius: 12px; font-size: 15px; font-weight: 700; background: rgba(42,26,110,.92); color: #fff; box-shadow: 0 3px 0 #160C45; }
 
 /* ---------- motion ---------- */
 @keyframes wave { 0%,100% { transform: rotate(0) } 25% { transform: rotate(-18deg) } 75% { transform: rotate(14deg) } }

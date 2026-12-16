@@ -10,7 +10,45 @@
 
 <!-- أدوات عامة: كتم الصوت + حالة الاتصال -->
 <button id="mute" class="mute" aria-label="كتم الصوت" title="كتم / تشغيل الصوت"></button>
+<button id="gear" class="mute gear" aria-label="الإعدادات" title="الإعدادات"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 <span id="conn" class="conn off" title="الاتصال بالسيرفر"></span>
+
+<!-- الإعدادات -->
+<div id="settings" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="settings-title">
+  <div class="modal-card">
+    <h2 id="settings-title">الإعدادات</h2>
+    <div class="set-row">
+      <span class="set-label">عرض الكاميرا</span>
+      <div class="seg">
+        <button id="pv-mirror" class="btn3d seg-btn">مرآة</button>
+        <button id="pv-normal" class="btn3d seg-btn">عادي</button>
+      </div>
+      <span class="set-note">للعرض بس: ما بيغيّر الصورة اللي بتدخل المودل.</span>
+    </div>
+    <div class="set-row">
+      <span class="set-label">معايرة الكاميرا</span>
+      <span id="cal-status" class="set-status"></span>
+      <button id="recal" class="btn3d btn-yellow small-btn">أعد المعايرة</button>
+      <span class="set-note">بتطلب منك ترفع إيدك اليمين فوق راسك لثانيتين.</span>
+    </div>
+    <button id="settings-close" class="btn3d btn-ink small-btn close-btn">إغلاق</button>
+  </div>
+</div>
+
+<!-- معايرة الكاميرا -->
+<div id="calib" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="calib-title">
+  <div class="modal-card calib-card">
+    <h2 id="calib-title">معايرة الكاميرا</h2>
+    <p class="calib-ask">ارفع <b>إيدك اليمين</b> فوق راسك لثانيتين</p>
+    <div class="calib-cam"><img id="calib-cam" alt="الكاميرا"></div>
+    <div class="calib-bar"><div id="calib-fill"></div></div>
+    <div id="calib-msg" class="calib-msg">…</div>
+    <div class="calib-buttons">
+      <button id="calib-skip" class="btn3d btn-ink small-btn">تخطّي</button>
+      <button id="calib-ok" class="btn3d btn-green small-btn" hidden>تمام</button>
+    </div>
+  </div>
+</div>
 
 <!-- ======================= الرئيسية ======================= -->
 <div id="screen-home" class="screen">
@@ -101,6 +139,7 @@
           <div id="judge" class="overlay" hidden><span class="bubble">عم نقيّم إشارتك…</span></div>
           <div id="rec" class="rec" hidden><span class="dot"></span> تسجيل <span id="rec-left"></span></div>
           <div id="bar" class="bar" hidden><div id="bar-fill"></div></div>
+          <button id="preview-toggle" class="preview-toggle btn3d" title="عكس عرض الكاميرا (للعرض فقط)">العرض: مرآة</button>
           <div id="confetti" class="confetti" aria-hidden="true"></div>
           <div id="banner" class="banner" hidden></div>
         </div>

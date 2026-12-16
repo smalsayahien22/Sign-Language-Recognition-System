@@ -37,7 +37,8 @@ import numpy as np  # noqa: E402
 import live_demo as ld  # noqa: E402
 import prepare_data as pp  # noqa: E402
 import sign_logic as sl  # noqa: E402
-from game import camera_quality as cq, logic, readiness, variants  # noqa: E402
+from game import calibration as cal, camera_quality as cq, logic, readiness, variants  # noqa: E402
+from game import settings as gset  # noqa: E402
 
 ROOT = HERE.parent.parent
 DEFAULT_CHECKPOINT = ROOT / "outputs" / "runs" / "final_all_persons_cnn_transformer_noflip_n23" / "best.pt"
@@ -47,9 +48,13 @@ TOP_K = 10
 
 
 class Engine:
+    preview, cli_flip, cal_flip, cam_key, cam_profile = "mirror", False, False, None, None     # defaults (also for an Engine built without __init__)
+    calib, calib_active, calib_show_until, flipped = None, False, 0.0, False
+    calib_cfg = dict(dataset_view="mirrored", hold_seconds=2.0, auto_prompt=True)
+
     def __init__(self, checkpoint=DEFAULT_CHECKPOINT, cfg=None, camera=0, video=None, dominant_hand="left",
                  progress_path=None, names_path=None, preview_width=None, attempts_dir=DEFAULT_ATTEMPTS, reference=None,
-                 resolution=(1280, 720), jpeg_quality=None, stream_fps=None, auto_tune=None):
+                 resolution=(1280, 720), jpeg_quality=None, stream_fps=None, auto_tune=None, preview=None, settings_path=None):
         self.cfg = cfg or logic.load_config()
         self.names = ld.load_names(names_path)
         self.worlds = logic.build_worlds(self.cfg, {k: list(v) for k, v in self.names.items()})
@@ -60,7 +65,13 @@ class Engine:
         for k, v in (("preview_width", preview_width), ("jpeg_quality", jpeg_quality), ("stream_fps", stream_fps), ("auto_tune", auto_tune)):
             if v is not None:
                 self.qcfg[k] = v
-        self.camera, self.video, self.flipped = camera, video, dominant_hand == "right"
+        self.camera, self.video = camera, video
+        self.settings = gset.SettingsStore(settings_path)
+        self.preview = preview or self.settings.preview                      # what the player sees: "mirror" | "normal" (display only)
+        self.cli_flip, self.cal_flip = dominant_hand == "right", False       # the frame is flipped before MediaPipe when exactly one of them is true
+        self.flipped = self.cli_flip
+        self.calib_cfg = dict(dataset_view="mirrored", hold_seconds=2.0, auto_prompt=True)
+        self.calib_cfg.update(self.cfg.calibration)
         self.preview_width, self.jpeg_quality, self.stream_fps = int(self.qcfg["preview_width"]), int(self.qcfg["jpeg_quality"]), float(self.qcfg["stream_fps"])
         self.attempts_dir, self.resolution = (Path(attempts_dir) if attempts_dir else None), tuple(resolution)
         self._reference = reference
@@ -112,11 +123,61 @@ class Engine:
                     self.restart()
                 elif cmd == "abandon":
                     self.abandon()
+                elif cmd == "set_preview":
+                    self.set_preview(msg.get("mode"))
+                elif cmd == "start_calibration":
+                    self.start_calibration()
+                elif cmd == "skip_calibration":
+                    self.finish_calibration(skipped=True)
                 elif cmd != "state":
                     raise ValueError(f"unknown command {cmd!r}")
             return None
         except (ValueError, RuntimeError) as e:
             return {"type": "error", "message": str(e)}
+
+    # ------------------------------------------------------------------ preview mode and camera calibration
+    def set_preview(self, mode):
+        """Display only: the player sees a mirror picture or a normal one; the frame the model gets does not change. Remembered."""
+        if mode not in gset.PREVIEW_MODES:
+            raise ValueError(f"preview must be one of {gset.PREVIEW_MODES}")
+        self.preview = mode
+        self.settings.set_preview(mode)
+
+    def _apply_flip(self):
+        self.flipped = self.cli_flip != self.cal_flip
+
+    def start_calibration(self):
+        """Ask the player to raise the right hand above the head (calibration.py). Also used by the button 'أعد المعايرة'."""
+        if self._running():
+            raise RuntimeError("an attempt is running")
+        if self.video:
+            raise ValueError("no calibration with a video file")
+        self.calib = cal.HandRaiseCalibrator(self.calib_cfg.get("hold_seconds", 2.0), dataset_view=self.calib_cfg.get("dataset_view", "mirrored"))
+        self.calib_active, self.notice = True, None
+
+    def finish_calibration(self, skipped=False):
+        """Store the result for this camera (or the skip) and go on with the game."""
+        st = self.calib.state if self.calib is not None else None
+        done = st is not None and st.stage == "done"
+        if skipped and not done:
+            if self.cam_profile is None and self.cam_key is not None:           # first run, skipped: no flip, and do not ask again
+                self.cam_profile = dict(skipped=True, raw_mirrored=None, flip_input=False, dataset_view=self.calib_cfg.get("dataset_view"))
+                self.settings.set_camera(self.cam_key, **self.cam_profile)
+        elif done and self.cam_key is not None:
+            self.cam_profile = dict(skipped=False, raw_mirrored=st.raw_mirrored, flip_input=st.flip_input, dataset_view=self.calib_cfg.get("dataset_view"))
+            self.settings.set_camera(self.cam_key, **self.cam_profile)
+        self.cal_flip = bool(self.cam_profile and self.cam_profile.get("flip_input"))
+        self._apply_flip()
+        self.calib_active = False
+        self.calib_show_until = time.monotonic() + (5.0 if done else 0.0)        # the result stays on the screen for a moment
+
+    def reference_flip(self):
+        """Show the reference sign flipped? It is shown in the SAME picture convention as the player's preview, so it can be copied like in a mirror.
+        dataset convention: calibration.dataset_view; the preview convention: the camera's raw convention (calibration) and the preview mode."""
+        dataset_selfie = self.calib_cfg.get("dataset_view", "mirrored") == "mirrored"
+        raw_selfie = bool(self.cam_profile and self.cam_profile.get("raw_mirrored"))
+        shown_selfie = raw_selfie != (self.preview == "mirror")
+        return shown_selfie != dataset_selfie
 
     def _world(self, wid):
         w = next((w for w in self.worlds if w.id == wid), None)
@@ -147,6 +208,8 @@ class Engine:
         self.round, self.phase, self.last_result, self.notice = None, "idle", None, None
 
     def start_attempt(self, word=None):
+        if self.calib_active:
+            raise RuntimeError("المعايرة شغّالة: ارفع إيدك اليمين فوق راسك أو اضغط تخطّي")
         if self.round is None or self.round.status != "playing":
             raise RuntimeError("no round in progress")
         if self._running():
@@ -179,7 +242,18 @@ class Engine:
                         round=r.to_dict() if r else None, total_points=self.progress.data["total_points"],
                         camera_fps=round(self.info["camera_fps"], 1), camera=self.info["camera"], proc_fps=round(self.info["proc_fps"], 1),
                         luma=round(self.info["luma"], 1), gain=round(self.info["gain"], 2), tune=self.info["tune"],
-                        hand_out=bool(self.hand_out_now and self.phase == "recording"), error=self.error)
+                        hand_out=bool(self.hand_out_now and self.phase == "recording"), error=self.error,
+                        preview=self.preview, ref_flip=self.reference_flip(), calibration=self._calibration_dict(), camera_profile=self._profile_dict())
+
+    def _calibration_dict(self):
+        show = self.calib_active or (self.calib is not None and time.monotonic() < self.calib_show_until)
+        return dict(show=bool(show), active=self.calib_active, **(self.calib.state.to_dict() if self.calib is not None else cal.CalibrationState().to_dict()))
+
+    def _profile_dict(self):
+        p = self.cam_profile
+        return dict(known=p is not None, calibrated=bool(p and not p.get("skipped")), skipped=bool(p and p.get("skipped")),
+                    raw_mirrored=None if not p else p.get("raw_mirrored"), input_flipped=bool(self.flipped), dataset_view=self.calib_cfg.get("dataset_view"),
+                    key=self.cam_key)
 
     def config_payload(self):
         return dict(silhouette=self.checker.silhouette, attempt_seconds=self.cfg.attempt_seconds,
@@ -272,7 +346,12 @@ class Engine:
         return dict(frames_recorded=len(frames), segment_frames=len(seg), segment_start=i0, segment_end=i1, sign_found=bool(found),
                     fps=round(rec_fps, 1), camera_fps=round(self.info["camera_fps"], 1), hand_detection_left=round(det["left"], 1),
                     hand_detection_right=round(det["right"], 1), shoulders_visible_pct=round(sh, 1), shoulders_stayed_visible=sh >= 95.0,
-                    hands_out_pct=round(out, 1), raise_level=None)
+                    hands_out_pct=round(out, 1), raise_level=None,
+                    raw_camera=self._raw_camera_text(), input_flipped=bool(self.flipped))
+
+    def _raw_camera_text(self):
+        p = self.cam_profile
+        return "unknown" if not p or p.get("raw_mirrored") is None else ("mirrored" if p["raw_mirrored"] else "normal")
 
     def _save_attempt(self, word, frames, result_dict, diagnostics, att):
         if self.attempts_dir is None or len(frames) < 2:
@@ -283,7 +362,7 @@ class Engine:
         np.savez_compressed(f, **raw, target=np.array(word.id), result=np.array(json.dumps(result_dict, ensure_ascii=False)),
                             diagnostics=np.array(json.dumps(diagnostics)), ready_at_start=np.array(json.dumps(att["ready_at_start"])),
                             segment=np.array([diagnostics["segment_start"], diagnostics["segment_end"]]),
-                            settings=np.array(json.dumps(dict(source="game", input_flipped_before_mediapipe=self.flipped,
+                            settings=np.array(json.dumps(dict(source="game", input_flipped_before_mediapipe=self.flipped, raw_camera=self._raw_camera_text(),
                                                               frame_wh=list(self.wh), format="features_v2 (+timestamps)"))))
         return f.name
 
@@ -437,7 +516,7 @@ class Engine:
         headroom = float(P[0, 1]) - 0.40 * (sh_px / H)             # top of the head (nose - 0.40 shoulder widths) in frame heights
         return elbows, headroom, wrists
 
-    def _update_ready(self, fr, luma=None):
+    def _update_ready(self, fr, luma=None, flipped=None):
         ok_sh, sh_px = ld.shoulder_info(fr, self.wh)
         W, H = self.wh
         fr["sh_ok"] = ok_sh
@@ -446,12 +525,38 @@ class Engine:
         self.hand_out_now = sum(self._out_hist) >= 2                    # out in 2 of the last 5 frames: warn now
         if ok_sh:
             P = fr["pose"]
-            cx_raw = float((P[sl.L_SH, 0] + P[sl.R_SH, 0]) / 2)
+            flip = self.flipped if flipped is None else flipped
+            cx_det = float((P[sl.L_SH, 0] + P[sl.R_SH, 0]) / 2)
+            raw_x = 1.0 - cx_det if flip else cx_det                    # the detection ran on a flipped copy when flip: back to the raw picture
+            mirror = self.preview == "mirror"
+            cx_disp = 1.0 - raw_x if mirror else raw_x                  # x as the player sees it
             cy = float((P[sl.L_SH, 1] + P[sl.R_SH, 1]) / 2)
             elbows, headroom, wrists = self._framing(P, sh_px)
-            self.ready = self.checker.update(True, sh_px / H, 1.0 - cx_raw, cy, sh_px / W, elbows, headroom, wrists, luma)   # displayed x = mirrored
+            self.ready = self.checker.update(True, sh_px / H, cx_disp, cy, sh_px / W, elbows, headroom, wrists, luma, mirrored_view=mirror)
         else:
             self.ready = self.checker.update(False, luma=luma)
+
+    def _open_camera_profile(self):
+        """The saved calibration of this camera, or (new camera) the calibration prompt. Not for a video file."""
+        if self.video:
+            return
+        names = cq.camera_names()
+        self.cam_key = gset.camera_key(self.camera, self.wh, names)
+        prof = self.settings.camera(self.cam_key)
+        with self.lock:
+            self.cam_profile = prof
+            self.cal_flip = bool(prof and prof.get("flip_input"))
+            self._apply_flip()
+            if prof is None and self.calib_cfg.get("auto_prompt", True):
+                self.start_calibration()
+
+    def _calibration_step(self, fr, ts):
+        with self.lock:
+            if not self.calib_active or self.calib is None:
+                return
+            st = self.calib.update(fr["pose"], fr["pose_found"], self.wh, ts)
+            if st.stage == "done":
+                self.finish_calibration()
 
     def _stream(self):
         if self.video:
@@ -465,7 +570,8 @@ class Engine:
         if cap is None or not cap.isOpened():
             raise RuntimeError("cannot open the camera" if not self.video else f"cannot open {self.video}")
         self.wh = (int(cap.get(3)), int(cap.get(4)))
-        det = ld.Detector()
+        self._open_camera_profile()
+        det, det_flip = ld.Detector(), None
         self.checker.reset()
         tuner = None
         if not self.video and self.qcfg["auto_tune"]:
@@ -487,14 +593,24 @@ class Engine:
                 self.info["luma"] = luma_ema
                 meter.add(ts)
                 self.info["proc_fps"] = meter.fps
-                fr = det(cv2.flip(raw, 1) if self.flipped else raw, ts * 1000.0)
+                flip_now = False if self.calib_active else self.flipped    # the calibration looks at the RAW picture
+                if det_flip is not None and flip_now != det_flip:          # the tracker of the detector must not see a sudden flip
+                    det.close()
+                    det = ld.Detector()
+                    self.checker.reset()
+                det_flip = flip_now
+                fr = det(cv2.flip(raw, 1) if flip_now else raw, ts * 1000.0)
                 fr["t"] = ts
-                self._update_ready(fr, luma)
+                if self.calib_active:
+                    self._calibration_step(fr, ts)
+                else:
+                    self._update_ready(fr, luma, flip_now)
                 h, w = raw.shape[:2]
                 pw = self.preview_width                                # resize first, then draw (cheaper, and the lines stay thin)
                 img = cv2.resize(raw, (pw, int(h * pw / w)), interpolation=cv2.INTER_AREA) if pw != w else raw.copy()
-                ld.draw_skeleton(img, fr, self.flipped)
-                img = cv2.flip(img, 1)                              # mirror view for the player
+                ld.draw_skeleton(img, fr, flip_now)
+                if self.preview == "mirror":
+                    img = cv2.flip(img, 1)                          # mirror view for the player (display only; the model gets the frame as above)
                 with self.lock:
                     self._preview = img
                     self.preview_seq += 1
@@ -543,7 +659,8 @@ def create_app(engine):
     @app.get("/api/reference/{word}")
     def reference(word: str, mode: str = "video"):
         """Frames (base64 JPEG, mirrored) of the reference sign: mode video (face blurred) or skeleton; the video falls back to the skeleton."""
-        r = engine.reference.get(word, mode if mode in ("video", "skeleton") else "video")
+        flip = getattr(engine, "reference_flip", lambda: True)()           # same picture convention as the preview (Engine.reference_flip)
+        r = engine.reference.get(word, mode if mode in ("video", "skeleton") else "video", flip)
         info = engine.reference.info(word)
         return dict(word=word, mode=r["mode"], fps=r["fps"], fallback=r["fallback"], reason=r["reason"],
                     video_available=info["video_available"], skeleton_available=info["skeleton_available"],
@@ -600,7 +717,10 @@ def add_engine_args(a):
     a.add_argument("--no-auto-tune", action="store_true", help="do not touch the camera settings (autofocus / auto exposure) and do not brighten a dark picture")
     a.add_argument("--video", default=None, help="play a video file instead of the camera (tests)")
     a.add_argument("--dominant-hand", choices=["left", "right"], default="left",
-                   help="the dataset signers move mostly the LEFT hand; right = flip the frame before MediaPipe")
+                   help="right = flip the frame before MediaPipe (on top of the automatic camera calibration, which already decides the flip for a camera)")
+    a.add_argument("--preview", choices=["mirror", "normal"], default=None,
+                   help="the picture the player sees: mirror (default, like a mirror) or normal (not mirrored). Display only. The button in the page changes it "
+                        "and the choice is remembered (game_data/settings.json); this option wins for this run")
     a.add_argument("--progress", default=None, help="progress file (default game_data/progress.json)")
     a.add_argument("--attempts", default=str(DEFAULT_ATTEMPTS), help="folder where every attempt is saved (default game_attempts/)")
     a.add_argument("--port", type=int, default=8765)
@@ -610,7 +730,7 @@ def add_engine_args(a):
 def make_engine(args):
     return Engine(args.checkpoint, camera=args.camera, video=args.video, dominant_hand=args.dominant_hand, progress_path=args.progress,
                   attempts_dir=args.attempts, resolution=args.resolution, preview_width=args.preview_width, jpeg_quality=args.jpeg_quality,
-                  stream_fps=args.stream_fps, auto_tune=False if args.no_auto_tune else None)
+                  stream_fps=args.stream_fps, auto_tune=False if args.no_auto_tune else None, preview=args.preview)
 
 
 if __name__ == "__main__":

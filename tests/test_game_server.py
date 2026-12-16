@@ -38,7 +38,7 @@ class StubEngine:
     @property
     def reference(self):
         class R:
-            def get(self, word, mode):
+            def get(self, word, mode, mirror=True):
                 return dict(mode="skeleton", fps=30.0, frames=[b"\xff\xd8x"], fallback=mode == "video", reason="r")
 
             def info(self, word):

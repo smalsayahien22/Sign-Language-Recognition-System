@@ -41,6 +41,11 @@
     "target_luma": 125,
     "max_gain": 2.2
   },
+  "calibration": {
+    "dataset_view": "mirrored",
+    "hold_seconds": 2.0,
+    "auto_prompt": true
+  },
   "orientation": {
     "auto": true,
     "strict": true,

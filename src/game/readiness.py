@@ -84,11 +84,13 @@ class ReadinessChecker:
         a = self.p["smooth"]
         return new if old is None else (1 - a) * old + a * new
 
-    def update(self, shoulders, width_h=0.0, cx=0.0, cy=0.0, width_w=0.0, elbows_ok=True, headroom=1.0, wrists_in=True, luma=None):
+    def update(self, shoulders, width_h=0.0, cx=0.0, cy=0.0, width_w=0.0, elbows_ok=True, headroom=1.0, wrists_in=True, luma=None, mirrored_view=True):
         """shoulders: both detected in this frame; width_h / width_w: shoulder width in pixels / frame height / frame width;
         cx, cy: middle of the shoulders as fractions of the DISPLAYED (mirrored) frame; elbows_ok: both elbows visible and inside the frame;
         headroom: distance from the top of the head to the top edge (fraction of the frame height); wrists_in: both wrists inside;
-        luma: mean brightness of this frame (0-255), None = not measured (no light check)."""
+        luma: mean brightness of this frame (0-255), None = not measured (no light check);
+        mirrored_view: the player sees a mirror picture (default). In a normal camera view left and right are the other way round, so the
+        'move right / move left' messages are swapped."""
         if luma is not None:
             self._luma = luma if self._luma is None else 0.9 * self._luma + 0.1 * luma
             lo, hi = self.p.get("low_light_luma", 70), self.p.get("low_light_clear", 80)
@@ -113,10 +115,10 @@ class ReadinessChecker:
         if not wrists_in:
             return self._r("wrists_out")
         tx, tol = self.p["center_x_target"], self.p["center_x_tol"]
-        if self._cx < tx - tol:
-            return self._r("move_right")             # on the (mirror) screen the player is too far left: go right
+        if self._cx < tx - tol:                      # mirror view: the player is too far left on the screen: go right (normal view: the other way)
+            return self._r("move_right" if mirrored_view else "move_left")
         if self._cx > tx + tol:
-            return self._r("move_left")
+            return self._r("move_left" if mirrored_view else "move_right")
         if self._cy > self.y_hi:
             return self._r("too_low")
         if self._cy < self.y_lo:

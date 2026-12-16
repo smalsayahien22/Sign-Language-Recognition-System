@@ -35,7 +35,10 @@ function connect() {
   ws.onclose = () => { $("conn").className = "conn off"; setTimeout(connect, 1500); };
   ws.onmessage = (ev) => {
     const m = JSON.parse(ev.data);
-    if (m.type === "tick") { if (m.frame) $("cam").src = "data:image/jpeg;base64," + m.frame; render(m.state); }
+    if (m.type === "tick") {
+      if (m.frame) { const src = "data:image/jpeg;base64," + m.frame; $("cam").src = src; if (!$("calib").hidden) $("calib-cam").src = src; }
+      render(m.state);
+    }
     else if (m.type === "result") showResult(m.result);
     else if (m.type === "error") alert(m.message);
   };
@@ -146,7 +149,8 @@ function render(s) {
   lastState = s;
   const pts = s.total_points;
   $("home-points").textContent = pts; $("levels-points").textContent = pts;
-  $("diag").textContent = `الكاميرا: ${s.camera || "?"} · ${s.camera_fps} إطار/ث (معالجة ${s.proc_fps}) · سطوع ${s.luma}` + (s.gain > 1.05 ? ` (تصحيح ×${s.gain})` : "") + (s.error ? ` · ${s.error}` : "");
+  $("diag").textContent = `الكاميرا: ${s.camera || "?"} · ${s.camera_fps} إطار/ث (معالجة ${s.proc_fps}) · سطوع ${s.luma}` + (s.gain > 1.05 ? ` (تصحيح ×${s.gain})` : "") + ` · الكاميرا الخام: ${rawCameraText(s.camera_profile)}` + (s.error ? ` · ${s.error}` : "");
+  drawSettings(s);
   const r = s.round;
   if (!r) {
     clearTimeout(endTimer); endTimer = null; endShown = false; prev.word = null; prev.hearts = null; prev.roundKey = null;
@@ -210,6 +214,37 @@ function render(s) {
   $("bar-fill").style.width = s.phase === "recording" ? (100 * (1 - s.time_left / s.attempt_seconds)) + "%" : "0";
   prev.phase = s.phase;
 }
+
+// ------------------------------------------------------------------ preview mode, camera calibration, settings
+const rawCameraText = (p) => (!p || p.raw_mirrored === null || p.raw_mirrored === undefined ? "غير معايَرة" : p.raw_mirrored ? "معكوسة" : "طبيعية");
+function drawSettings(s) {
+  const mirror = s.preview !== "normal";
+  $("preview-toggle").textContent = "العرض: " + (mirror ? "مرآة" : "عادي");
+  $("pv-mirror").classList.toggle("on", mirror); $("pv-normal").classList.toggle("on", !mirror);
+  const p = s.camera_profile || {};
+  $("cal-status").textContent = `الكاميرا الخام: ${rawCameraText(p)}` + (p.input_flipped ? " · بنعكسها قبل المودل" : "");
+  if (prev.refFlip !== undefined && prev.refFlip !== s.ref_flip && prev.word) loadReference(prev.word);    // the reference follows the preview
+  prev.refFlip = s.ref_flip;
+  const c = s.calibration || {};
+  const box = $("calib");
+  if (c.show && box.hidden) { box.hidden = false; $("calib-cam").src = $("cam").src; if (!$("settings").hidden) $("settings").hidden = true; }
+  if (!c.show && !box.hidden) box.hidden = true;
+  if (c.show) {
+    const done = c.stage === "done";
+    $("calib-fill").style.width = Math.round(100 * (c.progress || 0)) + "%";
+    $("calib-msg").textContent = c.message || ""; $("calib-msg").classList.toggle("done", done);
+    $("calib-skip").hidden = done; $("calib-ok").hidden = !done;
+  }
+}
+$("preview-toggle").onclick = () => send({ cmd: "set_preview", mode: lastState && lastState.preview === "normal" ? "mirror" : "normal" });
+$("pv-mirror").onclick = () => send({ cmd: "set_preview", mode: "mirror" });
+$("pv-normal").onclick = () => send({ cmd: "set_preview", mode: "normal" });
+$("gear").onclick = () => { $("settings").hidden = false; };
+$("settings-close").onclick = () => { $("settings").hidden = true; };
+$("recal").onclick = () => { send({ cmd: "start_calibration" }); $("settings").hidden = true; };
+$("calib-skip").onclick = () => send({ cmd: "skip_calibration" });
+$("calib-ok").onclick = () => { $("calib").hidden = true; };
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("settings").hidden = true; });
 
 // ------------------------------------------------------------------ result of one attempt: banner + confetti + sounds
 function confetti() {
@@ -292,6 +327,7 @@ function fillDiagnostics(res) {
     row("اليد برا الصورة (من فريمات الإشارة)", `${g.hands_out_pct}%`) +
     row("sign_found (اكتُشفت إشارة)", g.sign_found ? "نعم" : "لا (استُخدم التسجيل كله)") +
     row("مستوى اليد المرفوعة", g.raise_level) +
+    row("الكاميرا الخام", (g.raw_camera === "mirrored" ? "معكوسة" : g.raw_camera === "normal" ? "طبيعية" : "غير معايَرة") + (g.input_flipped ? " (انعكست قبل MediaPipe)" : " (بدون عكس)")) +
     row("الاتجاه المستخدم", orientationText(g)) +
     row("المدة (فريمات الإشارة → الهدف)", g.duration_normalize ? `${g.segment_frames} → ${g.warped_to || "—"}` : `بدون توحيد (${g.segment_frames})`) +
     row("المحاولة محفوظة", res.saved_as || "—");
