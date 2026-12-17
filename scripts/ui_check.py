@@ -105,7 +105,57 @@ window.fetch = async (u) => ({{ json: async () => (u.includes('/api/config') ? {
   : u.includes('/api/worlds') ? {json.dumps(worlds, ensure_ascii=False)}
   : u.includes('/meta') ? {refs_js}
   : {{}}) }});
-</script>"""
+</script>""" + profile_mock()
+
+
+def fake_stats(empty=False):
+    """The progress page data of a player who played for a week (numbers only)."""
+    if empty:
+        return dict(summary=dict(total_points=0, stars=0, max_stars=453, words_learned=0, words_total=151, attempts=0, correct=0, wrong=0, accuracy=None, practice_attempts=0, days=0),
+                    words=[], hardest=[], daily=[])
+    days = [("2026-03-%02d" % d, a, c) for d, a, c in [(3, 6, 2), (4, 8, 4), (5, 5, 3), (7, 9, 6), (8, 7, 5), (10, 10, 8), (11, 6, 5), (12, 8, 7)]]
+    daily = [dict(day=d, attempts=a, correct=c, accuracy=round(c / a, 3)) for d, a, c in days]
+    words = [dict(id=f"2{i}", ar=w, en=w, world="w2", world_ar="أفعال يومية", attempts=a, correct=c, wrong=a - c, best_stars=b, last_t=f"2026-03-12 1{i % 10}:0{i % 6}:00", last_ok=(i % 3 != 0), practice=i % 2)
+             for i, (w, a, c, b) in enumerate(zip(WORDS, [3, 2, 5, 4, 1, 6, 2, 3, 2, 1], [3, 1, 2, 4, 1, 3, 2, 2, 0, 1], [3, 1, 2, 3, 2, 3, 2, 1, 0, 3]))]
+    hard = [dict(id="28", ar="يساعد", attempts=2, wrong=2, fail_rate=1.0), dict(id="22", ar="ينام", attempts=5, wrong=3, fail_rate=0.6), dict(id="25", ar="يفتح", attempts=6, wrong=3, fail_rate=0.5)]
+    tot = sum(a for _, a, _ in days)
+    cor = sum(c for _, _, c in days)
+    return dict(summary=dict(total_points=320, stars=21, max_stars=453, words_learned=9, words_total=151, attempts=tot, correct=cor, wrong=tot - cor, accuracy=round(cor / tot, 3),
+                             practice_attempts=7, days=len(days)), words=words, hardest=hard, daily=daily)
+
+
+def profile_mock():
+    """A tiny fake of the /api/profiles* endpoints (a list of players that the page changes), so the registration, who-plays, edit/delete, learning and progress screens run."""
+    sys.path.insert(0, str(ROOT / "src"))
+    from game import profiles as prof
+    opts = {k: [dict(key=a, label=b) for a, b in o.items()] for k, o in prof.OPTIONS.items()}
+    return """<script>
+(() => {
+  const old = window.fetch, J = (x, ok = true) => ({ ok, json: async () => x });
+  window.__calls = [];
+  window.__P = [{ id: 'p1', name: 'سجود', age_group: '18-30', reason: 'learn', sign_level: 'beginner', dominant_hand: 'right' },
+                { id: 'p2', name: 'ليلى', age_group: '12-17', reason: 'family', sign_level: 'some', dominant_hand: 'left' }];
+  window.__active = 'p1'; window.__emptyStats = false;
+  const OPT = %s, STATS = %s, EMPTY = %s;
+  window.fetch = async (u, o) => {
+    if (!u.startsWith('/api/profiles')) { const r = await old(u, o); return { ok: true, json: r.json }; }
+    const m = (o && o.method) || 'GET', body = o && o.body ? JSON.parse(o.body) : null;
+    window.__calls.push([m, u, body]);
+    const id = (u.split('/')[3] || '').split('?')[0], tail = u.split('/')[4];
+    if (u === '/api/profiles' && m === 'GET') return J({ enabled: true, active_id: window.__active, profiles: window.__P, options: OPT, labels: {}, name_max: 30 });
+    if (u === '/api/profiles' && m === 'POST') {
+      if (!body.name.trim()) return J({ detail: 'اكتب الاسم' }, false);
+      const p = { id: 'n' + window.__P.length, ...body }; window.__P.push(p); window.__active = p.id; return J(p);
+    }
+    if (tail === 'select') { window.__active = id; return J({ ok: true }); }
+    if (tail === 'stats') return J(window.__emptyStats ? EMPTY : STATS);
+    if (tail === 'export') return J({ path: 'C:\\game_data\\exports\\ishartee_p1.csv', rows: 57 });
+    if (m === 'PUT') { Object.assign(window.__P.find((p) => p.id === id), body); return J({}); }
+    if (m === 'DELETE') { window.__P = window.__P.filter((p) => p.id !== id); if (window.__active === id) window.__active = null; return J({ ok: true }); }
+    return J({}, false);
+  };
+})();
+</script>""" % (json.dumps(opts, ensure_ascii=False), json.dumps(fake_stats(), ensure_ascii=False), json.dumps(fake_stats(empty=True), ensure_ascii=False))
 
 
 # runs after app.js: feeds states to render() / showResult()
@@ -113,7 +163,7 @@ COMMON = """
 const rnd = (o) => ({ world: 'w2', status: 'playing', hearts: 5, max_hearts: 7, points: 120, progress: [2, 5], attempts: 3, stars: { '22': 3, '21': 2 },
   word: { id: '24', ar: 'يسمع', en: 'hear', challenge: false }, ...o });
 const base = (o) => ({ phase: 'idle', time_left: 0, attempt_seconds: 5, countdown_seconds: 3, notice: null, total_points: 320, camera_fps: 29.5, camera: '1280x720', error: null,
-  ready: { ok: true, message: 'تمام، ابقَ هيك' }, round: rnd({}), preview: 'mirror', ref_flip: false, camera_name: 'UGREEN Camera', camera_reason: 'external',
+  ready: { ok: true, message: 'تمام، ابقَ هيك' }, round: rnd({}), profiles_enabled: true, profile: { id: 'p1', name: 'سجود', age_group: '18-30', dominant_hand: 'right' }, preview: 'mirror', ref_flip: false, camera_name: 'UGREEN Camera', camera_reason: 'external',
   camera_list: [{ name: 'USB2.0 HD UVC WebCam', builtin: true, active: false }, { name: 'UGREEN Camera', builtin: false, active: true }],
   calibration: { show: false, active: false, stage: 'waiting', progress: 0, message: '' }, camera_profile: { known: true, calibrated: true, raw_mirrored: false, input_flipped: true }, ...o });
 const sample = { success: true, stars: 3, points: 30, challenge: false, top3: [{ ar: 'يسمع', prob: .74 }, { ar: 'يشم', prob: .1 }], nearest_wrong: { ar: 'يشم' }, sign_found: true, saved_as: 'x.npz',
@@ -121,6 +171,7 @@ const sample = { success: true, stars: 3, points: 30, challenge: false, top3: [{
                  shoulders_stayed_visible: true, shoulders_visible_pct: 100, sign_found: true, raise_level: 0.7,
                  orientation_auto: true, orientation: 'mirror', p_as_played: 0.02, p_mirrored: 0.74, duration_normalize: true, warped_to: 35,
                  raw_camera: 'normal', input_flipped: true, camera_name: 'UGREEN Camera', camera_size: '1280x720' }, round: rnd({}) };
+const prac = (o = {}) => base({ round: rnd({ practice: true, hearts: 7, points: 0, progress: [0, 1], stars: {}, word: { id: '22', ar: 'ينام', en: 'sleep', challenge: false } }), ...o });
 const tick = (s) => { $('cam').src = 'data:image/jpeg;base64,' + window.__cam; render(s); };
 """
 
@@ -211,7 +262,81 @@ setTimeout(() => {
       R.word = $('ref-word').textContent;
       out.ref = R;
       out.fonts = [...document.fonts].filter((f) => f.status === 'loaded').length;
-      document.body.insertAdjacentHTML('beforeend', '<pre id="out">' + JSON.stringify(out) + '</pre>');
+      (async () => {
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms)), vis = (id) => !$(id).hidden, txt = (id) => $(id).textContent.replace(/\s+/g, ' ').trim();
+        const P = {};
+        // --- first run: nobody is registered -> the registration form (not the home page)
+        window.__P.length = 0; window.__active = null; await loadProfiles();
+        tick(base({ round: null, profile: null }));
+        P.first = { form: vis('screen-profile'), home: vis('screen-home'), title: txt('pf-title'), back: vis('pf-back'), ages: $('pf-age').options.length, reasons: $('pf-reason').options.length,
+                    levels: [...$('pf-level').children].map((b) => b.textContent), hands: [...$('pf-hand').children].map((b) => b.textContent), save: txt('pf-save') };
+        $('pf-form').dispatchEvent(new Event('submit', { cancelable: true })); await wait(50);
+        P.empty = { error: vis('pf-error'), text: txt('pf-error'), stillForm: vis('screen-profile') };
+        $('pf-name').value = 'منى'; $('pf-age').value = '31-50'; $('pf-reason').value = 'teacher';
+        $('pf-level').children[2].click(); $('pf-hand').children[1].click();
+        P.picked = [$('pf-level').children[2].classList.contains('on'), $('pf-hand').children[1].classList.contains('on'), $('pf-hand').children[0].classList.contains('on')];
+        $('pf-form').dispatchEvent(new Event('submit', { cancelable: true })); await wait(100);
+        tick(base({ round: null, profile: { id: 'n0', name: 'منى', age_group: '31-50', dominant_hand: 'left' } }));
+        const created = window.__calls.filter((c) => c[0] === 'POST' && c[1] === '/api/profiles' && c[2].name === 'منى')[0];
+        P.created = { body: created ? created[2] : null, home: vis('screen-home'), chip: vis('who-chip'), name: txt('who-name') };
+        // --- who plays: two players, the last one is marked; delete asks first; edit is filled in
+        window.__P.push({ id: 'p2', name: 'ليلى', age_group: '12-17', reason: 'family', sign_level: 'some', dominant_hand: 'left' });
+        await loadProfiles(); openWho();
+        P.who = { visible: vis('screen-who'), cards: document.querySelectorAll('.who-card').length, current: document.querySelectorAll('.who-card.cur').length, back: vis('who-back'),
+                  sub: document.querySelector('.who-card .who-sub').textContent, names: [...document.querySelectorAll('.who-name')].map((x) => x.textContent) };
+        document.querySelectorAll('.who-card')[1].querySelectorAll('.icon-btn')[1].click();
+        P.confirmOpen = [vis('confirm'), txt('confirm-text').includes('ليلى')];
+        $('confirm-no').click(); await wait(20);
+        P.kept = [window.__P.length, vis('confirm'), window.__calls.some((c) => c[0] === 'DELETE')];
+        document.querySelectorAll('.who-card')[0].querySelectorAll('.icon-btn')[0].click();
+        P.edit = { form: vis('screen-profile'), title: txt('pf-title'), name: $('pf-name').value, age: $('pf-age').value, hand: [...$('pf-hand').children].find((b) => b.classList.contains('on')).textContent, del: vis('pf-delete'), back: vis('pf-back') };
+        openWho();
+        document.querySelectorAll('.who-card')[1].querySelectorAll('.icon-btn')[1].click(); $('confirm-yes').click(); await wait(100);
+        P.deleted = { left: window.__P.map((p) => p.name), call: window.__calls.some((c) => c[0] === 'DELETE' && c[1] === '/api/profiles/p2'), who: vis('screen-who') };
+        window.__P.length = 0; window.__P.push({ id: 'p1', name: 'سجود', age_group: '18-30', reason: 'learn', sign_level: 'beginner', dominant_hand: 'right' },
+                                                { id: 'p2', name: 'ليلى', age_group: '12-17', reason: 'family', sign_level: 'some', dominant_hand: 'left' });
+        window.__active = 'p1'; await loadProfiles(); openWho();
+        document.querySelectorAll('.who-pick')[1].click(); await wait(100);
+        P.picked2 = { select: window.__calls.some((c) => c[1] === '/api/profiles/p2/select'), home: vis('screen-home') };
+        window.__active = 'p1'; await loadProfiles();
+        // --- learning page
+        $('go-learn').click(); await wait(100);
+        P.learn = { visible: vis('screen-learn'), chips: $('learn-chips').children.length, words: $('learn-words').children.length, refSlotHidden: $('learn-ref-slot').hidden, practiceDisabled: $('learn-practice').disabled };
+        $('learn-words').children[2].click(); await wait(50);
+        P.learnPick = { sel: document.querySelectorAll('.lw.sel').length, title: txt('learn-pick'), refInSlot: $('ref-card').parentElement.id, refShown: !$('learn-ref-slot').hidden, practiceDisabled: $('learn-practice').disabled, refWord: txt('ref-word') };
+        $('learn-practice').click();
+        P.practiceCmd = window.__sent.map((m) => JSON.parse(m)).filter((m) => m.cmd === 'start_practice');
+        tick(prac({})); await wait(30);
+        P.practice = { play: vis('screen-play'), cls: $('screen-play').classList.contains('practice'), tag: vis('practice-tag'), heartsShown: getComputedStyle($('hearts')).display !== 'none', ptsShown: getComputedStyle(document.querySelector('.big-chip')).display !== 'none',
+                       nav: vis('practice-nav'), prevOff: $('prac-prev').disabled, nextOff: $('prac-next').disabled, refInStage: $('ref-card').parentElement.className, word: txt('word'), label: txt('start') };
+        showResult({ ...sample, practice: true, points: 0, round: prac({}).round });
+        P.pracOk = { banner: txt('banner'), cls: $('banner').className, confetti: $('confetti').children.length };
+        showResult({ ...sample, practice: true, success: false, stars: 0, points: 0, round: prac({}).round });
+        P.pracBad = { banner: txt('banner'), cls: $('banner').className };
+        tick(prac({ phase: 'result' }));
+        P.pracAfter = { label: txt('start') };
+        $('prac-next').click();
+        P.pracNext = window.__sent.map((m) => JSON.parse(m)).filter((m) => m.cmd === 'start_practice').slice(-1)[0];
+        $('back').click(); tick(base({ round: null })); await wait(30);
+        P.pracBack = { sent: window.__sent.map((m) => JSON.parse(m)).some((m) => m.cmd === 'abandon'), learn: vis('screen-learn'), refInSlot: $('ref-card').parentElement.id, play: vis('screen-play') };
+        // --- progress page
+        $('prog-back').click(); $('go-progress').click(); await wait(100);
+        const tiles = [...document.querySelectorAll('.ptile')];
+        P.progress = { visible: vis('screen-progress'), tiles: tiles.map((t) => t.querySelector('b').textContent), tileLabels: tiles.map((t) => t.querySelector('span').textContent),
+                       bars: document.querySelectorAll('#prog-chart .bar').length, svg: !!document.querySelector('#prog-chart svg'), dailyRows: $('prog-daily').rows.length,
+                       hard: [...document.querySelectorAll('#prog-hard li')].map((l) => l.textContent.replace(/\s+/g, ' ')), tableRows: $('prog-table').rows.length, firstWord: $('prog-table').rows[1].cells[0].textContent,
+                       best: $('prog-table').rows[1].cells[5].textContent, practice: txt('prog-practice'), chartLabel: $('prog-chart').getAttribute('aria-label') };
+        document.querySelector('#prog-chart .bar').dispatchEvent(new Event('mouseenter'));
+        P.tip = { shown: !document.querySelector('#prog-chart .chart-tip').hidden, text: document.querySelector('#prog-chart .chart-tip').textContent };
+        const xs = [...document.querySelectorAll('#prog-chart .bar')].map((g) => Number(g.dataset.x));
+        P.order = xs[0] > xs[xs.length - 1];                                                   // the oldest day is the right-most bar
+        $('prog-export').click(); await wait(100);
+        P.export = { shown: vis('prog-export-msg'), text: txt('prog-export-msg'), href: document.querySelector('#prog-export-msg a').getAttribute('href'), call: window.__calls.some((c) => c[0] === 'POST' && c[1] === '/api/profiles/p1/export') };
+        window.__emptyStats = true; $('prog-back').click(); $('go-progress').click(); await wait(100);
+        P.progressEmpty = { tiles: [...document.querySelectorAll('.ptile b')].map((b) => b.textContent), chart: txt('prog-chart'), hard: txt('prog-hard'), table: txt('prog-table') };
+        out.profiles = P;
+        document.body.insertAdjacentHTML('beforeend', '<pre id="out">' + JSON.stringify(out) + '</pre>');
+      })().catch((e) => document.body.insertAdjacentHTML('beforeend', '<pre id="out">' + JSON.stringify({ jsError: String(e && e.stack || e) }) + '</pre>'));
     }, 3000);
   }, 200);
 }, 400);
@@ -228,6 +353,11 @@ SCREENS = {
     "ref_video": "tick(base({})); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(8); drawRefButtons(); }, 400);",
     "ref_skeleton": "tick(base({})); setTimeout(() => { $('ref-mode').click(); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(9); drawRefButtons(); }, 400); }, 300);",
     "ref_fullscreen": "tick(base({})); setTimeout(() => { $('ref-mode').click(); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(9); $('sp-05').click(); setRefExpanded(true); }, 400); }, 300);",
+    "profile_form": "window.__P.length = 0; window.__active = null; loadProfiles().then(() => { tick(base({ round: null, profile: null })); $('pf-name').value = 'منى'; $('pf-age').value = '31-50'; $('pf-reason').value = 'learn'; $('pf-level').children[0].click(); $('pf-hand').children[0].click(); });",
+    "who": "window.__P.push({ id: 'p3', name: 'أحمد', age_group: 'lt12', reason: 'family', sign_level: 'beginner', dominant_hand: 'right' }); loadProfiles().then(() => { tick(base({ round: null })); openWho(); });",
+    "learn": "loadProfiles().then(() => { tick(base({ round: null })); $('go-learn').click(); setTimeout(() => { $('learn-words').children[2].click(); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(8); drawRefButtons(); }, 500); }, 300); });",
+    "practice": "loadProfiles().then(() => { backTo = 'learn'; tick(prac({ phase: 'result' })); showResult({ ...sample, practice: true, points: 0, round: prac({}).round }); tick(prac({ phase: 'result' })); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(8); drawRefButtons(); }, 500); });",
+    "progress": "loadProfiles().then(() => { tick(base({ round: null })); $('go-progress').click(); });",
     "result": "tick(base({ round: rnd({ status: 'won', progress: [10, 10], word: null, stars: Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['2' + i, 3 - (i % 3)])) }) }));",
 }
 
@@ -261,9 +391,9 @@ def screenshots(edge):
         tests = COMMON + "setTimeout(() => {" + script + "}, 500);"
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "s.html"
-            f.write_text(page(tests, mocks(rich=name.startswith("ref_"))), encoding="utf-8")
+            f.write_text(page(tests, mocks(rich=name.startswith("ref_") or name in ("learn", "practice"))), encoding="utf-8")
             out = SHOTS / f"{name}.png"
-            run_edge(edge, ["--headless", "--disable-gpu", f"--user-data-dir={d}/profile", "--hide-scrollbars", "--window-size=1280,860",
+            run_edge(edge, ["--headless", "--disable-gpu", f"--user-data-dir={d}/profile", "--hide-scrollbars", f"--window-size=1280,{1500 if name == 'progress' else 860}",
                             "--virtual-time-budget=6000" if name == "result" else "--virtual-time-budget=2500", f"--screenshot={out}", f.as_uri()])
         print("screenshot:", out.name, out.exists())
 
@@ -283,7 +413,10 @@ def main():
     import html as h
     out = json.loads(h.unescape(m.group(1)))
     print(json.dumps(out, ensure_ascii=False, indent=1))
+    if "jsError" in out:
+        sys.exit("JS error in the profile / learn / progress checks: " + out["jsError"])
     o = out
+    p = o["profiles"]
     checks = {
         "home": o["home"]["homeVisible"] and o["home"]["points"] == "320" and o["home"]["stars"] == "120",
         "levels": o["levels"]["visible"] and o["levels"]["chips"] == 7 and o["levels"]["nodes"] == 10 and o["levels"]["done"] == 4 and o["levels"]["cur"] == 1 and o["levels"]["flames"] == 2,
@@ -316,6 +449,28 @@ def main():
         "reference pause / play / restart / loop": o["ref"]["paused"] == [False, "▶ شغّل"] and o["ref"]["played"][0] is True and o["ref"]["restart"] == [0, True] and o["ref"]["loopOff"] == [False, False],
         "reference timeline start and end marks": o["ref"]["seekEnd"] == [2, "نهاية", True, "100%"] and o["ref"]["seekStart"] == [0, "بداية"],
         "reference hands inset toggle": o["ref"]["zoomOff"] is True and o["ref"]["zoomOn"] is True,
+        "first run: the registration form, not the home page": p["first"]["form"] and not p["first"]["home"] and p["first"]["title"] == "أهلاً فيك!" and not p["first"]["back"] and p["first"]["ages"] == 6 and p["first"]["reasons"] == 7
+                      and p["first"]["levels"] == ["مبتدئ", "بعرف شوية", "متقدّم"] and p["first"]["hands"] == ["يمين", "يسار"],
+        "registration: the message of the server, then the answers are sent and the player enters": p["empty"]["error"] and p["empty"]["text"] == "اكتب الاسم" and p["empty"]["stillForm"] and p["picked"] == [True, True, False]
+                      and p["created"]["body"] == dict(name="منى", age_group="31-50", reason="teacher", sign_level="advanced", dominant_hand="left") and p["created"]["home"] and p["created"]["chip"] and p["created"]["name"] == "منى",
+        "who plays: cards, the current one marked": p["who"]["visible"] and p["who"]["cards"] == 2 and p["who"]["current"] == 1 and p["who"]["back"] and p["who"]["names"] == ["منى", "ليلى"] and p["who"]["sub"] == "31\u200e–\u200e50 – متقدّم",
+        "delete asks first, then deletes": p["confirmOpen"] == [True, True] and p["kept"] == [2, False, False] and p["deleted"] == dict(left=["منى"], call=True, who=True),
+        "edit is filled in": p["edit"]["form"] and p["edit"]["title"] == "تعديل الملف" and p["edit"]["name"] == "منى" and p["edit"]["age"] == "31-50" and p["edit"]["hand"] == "يسار" and p["edit"]["del"] and p["edit"]["back"],
+        "picking a player enters the game": p["picked2"]["select"] and p["picked2"]["home"],
+        "learning page: worlds, words, the reference moves in": p["learn"]["visible"] and p["learn"]["chips"] == 7 and p["learn"]["words"] == 10 and p["learn"]["refSlotHidden"] and p["learn"]["practiceDisabled"]
+                      and p["learnPick"]["sel"] == 1 and p["learnPick"]["title"] == "ينام (ينام)" and p["learnPick"]["refInSlot"] == "learn-ref-slot" and p["learnPick"]["refShown"] and not p["learnPick"]["practiceDisabled"] and p["learnPick"]["refWord"] == "ينام",
+        "free practice: command, no hearts, no points, reference back in the play screen": p["practiceCmd"] == [{"cmd": "start_practice", "word": "02"}] and p["practice"]["play"] and p["practice"]["cls"] and p["practice"]["tag"]
+                      and not p["practice"]["heartsShown"] and not p["practice"]["ptsShown"] and p["practice"]["nav"] and not p["practice"]["prevOff"] and not p["practice"]["nextOff"] and p["practice"]["refInStage"] == "stage"
+                      and p["practice"]["word"] == "ينام" and p["practice"]["label"] == "ابدأ (5 ثواني)",
+        "practice results: no stars, no points, no broken heart": "تدريب حر: بدون نقاط" in p["pracOk"]["banner"] and "ok" in p["pracOk"]["cls"] and "نقطة" not in p["pracOk"]["banner"] and "★" not in p["pracOk"]["banner"]
+                      and "warn" in p["pracBad"]["cls"] and "بدون قلوب" in p["pracBad"]["banner"] and "يشم" in p["pracBad"]["banner"] and "كراك" not in p["pracBad"]["banner"] and p["pracAfter"]["label"] == "جرّب مرة ثانية",
+        "practice: next word and back to the learning page": p["pracNext"] == {"cmd": "start_practice", "word": "23"} and p["pracBack"]["sent"] and p["pracBack"]["learn"] and p["pracBack"]["refInSlot"] == "learn-ref-slot" and not p["pracBack"]["play"],
+        "progress page: numbers, chart, hardest, table": p["progress"]["visible"] and p["progress"]["tiles"] == ["320", "21/453", "9/151", "68%"] and p["progress"]["tileLabels"][3] == "نسبة الصح (40 من 59 محاولة)"
+                      and p["progress"]["bars"] == 8 and p["progress"]["svg"] and p["progress"]["dailyRows"] == 9 and len(p["progress"]["hard"]) == 3 and p["progress"]["hard"][0] == "يساعد غلطت 2 من 2 (100%)"
+                      and p["progress"]["tableRows"] == 11 and p["progress"]["firstWord"] == "يأكل" and p["progress"]["best"] == "★★★" and "7 محاولة" in p["progress"]["practice"] and "الدقة اليومية" in p["progress"]["chartLabel"],
+        "chart: tooltip, the oldest day on the right": p["tip"]["shown"] and p["tip"]["text"] == "3/3: 6 محاولة، 2 صح (33%)" and p["order"],
+        "CSV export": p["export"]["shown"] and "57 محاولة" in p["export"]["text"] and "ishartee_p1.csv" in p["export"]["text"] and p["export"]["href"] == "/api/profiles/p1/export.csv" and p["export"]["call"],
+        "progress page of a new player": p["progressEmpty"]["tiles"] == ["0", "0/453", "0/151", "—"] and "لسا ما في محاولات" in p["progressEmpty"]["chart"] and "لسا ما في كلمات صعبة" in p["progressEmpty"]["hard"] and "لسا ما في كلمات" in p["progressEmpty"]["table"],
         "reference full screen": o["ref"]["expanded"] == [True, "✕ إغلاق"] and o["ref"]["collapsed"], "silhouette": o["green"]["silhouette"], "local font loaded": o["fonts"] >= 1,
     }
     for k, v in checks.items():

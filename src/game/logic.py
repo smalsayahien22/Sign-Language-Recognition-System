@@ -146,8 +146,9 @@ class Round:
     """One run through the words of a world. A failed attempt costs a heart and the same word is tried again; a passed word
     gives points and the next word. The round is 'won' when every word is passed and 'lost' when the hearts are gone."""
 
-    def __init__(self, world, cfg):
+    def __init__(self, world, cfg, practice_word=None):
         self.world, self.cfg = world, cfg
+        self.practice_word = practice_word          # free practice of ONE word: no hearts lost, no points, no stars, never ends
         self.hearts = cfg.hearts
         self.points = 0
         self.index = 0
@@ -156,19 +157,27 @@ class Round:
         self.last = None                # last Result
 
     @property
+    def practice(self):
+        return self.practice_word is not None
+
+    @property
     def status(self):
+        if self.practice:
+            return "playing"
         if self.index >= len(self.world.words):
             return "won"
         return "lost" if self.hearts <= 0 else "playing"
 
     @property
     def current_word(self):
+        if self.practice:
+            return self.practice_word
         return self.world.words[self.index] if self.status == "playing" else None
 
     @property
     def progress(self):
         """(words passed, number of words of the world)"""
-        return self.index, len(self.world.words)
+        return (0, 1) if self.practice else (self.index, len(self.world.words))
 
     def submit(self, result):
         """Apply the result of an attempt for the current word."""
@@ -179,6 +188,8 @@ class Round:
             raise ValueError(f"result is for {result.target}, the current word is {w.id}")
         self.attempts += 1
         self.last = result
+        if self.practice:
+            return self.status
         if result.success:
             self.points += result.points
             self.stars[w.id] = max(self.stars.get(w.id, 0), result.stars)
@@ -190,7 +201,7 @@ class Round:
     def to_dict(self):
         w = self.current_word
         done, total = self.progress
-        return dict(world=self.world.id, status=self.status, hearts=self.hearts, max_hearts=self.cfg.hearts, points=self.points,
+        return dict(world=self.world.id, practice=self.practice, status=self.status, hearts=self.hearts, max_hearts=self.cfg.hearts, points=self.points,
                     progress=[done, total], attempts=self.attempts, stars=dict(self.stars),
                     word=None if w is None else dict(id=w.id, ar=w.ar, en=w.en, challenge=w.challenge))
 
@@ -199,10 +210,10 @@ class Round:
 class Progress:
     """Player progress in a local JSON file: total points, best stars per word, worlds and words passed."""
 
-    def __init__(self, path=None):
+    def __init__(self, path=None, load=True):
         self.path = Path(path or DEFAULT_PROGRESS)
         self.data = dict(total_points=0, rounds_played=0, best_stars={}, completed_worlds=[])
-        if self.path.exists():
+        if load and self.path.exists():
             try:
                 self.data.update(json.loads(self.path.read_text(encoding="utf-8")))
             except (OSError, ValueError):

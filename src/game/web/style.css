@@ -260,6 +260,89 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 .bob { animation: bob 3s ease-in-out infinite; }
 .pulse { animation: pulse 1.8s ease-in-out infinite; }
 
+/* ---------- ملفات اللاعبين، التعلّم، التقدّم (الشكل الحالي: التصميم الجديد بيجي بعدين) ---------- */
+.chip-btn { color: #fff; cursor: pointer; } .chip-btn:hover { background: var(--path2); }
+.chip-btn b { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mid-cta { height: 56px; padding: 0 28px; border-radius: 18px; font-size: 21px; font-weight: 800; }
+.sub-row { margin-top: 0; }
+.confirm-text { margin: 0; font-size: 18px; line-height: 1.6; color: var(--muted); }
+.practice-tag { flex: 1 1 200px; text-align: center; padding: 6px 14px; border-radius: 999px; background: var(--panel); color: var(--yellow); font-size: 18px; font-weight: 800; }
+.practice-nav { display: flex; gap: 8px; } .practice-nav .small-btn { flex: none; min-width: 90px; }
+#screen-play.practice .hearts, #screen-play.practice .segments, #screen-play.practice .big-chip { display: none; }
+
+/* who plays */
+.who-main { flex: 1; width: 100%; max-width: 920px; margin: 0 auto; padding: 8px 36px 48px; display: flex; flex-direction: column; align-items: center; gap: 22px; }
+.who-title { margin: 0; font-size: 46px; font-weight: 800; }
+.who-list { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+.who-card { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 20px; background: var(--panel); box-shadow: 0 5px 0 #1C1150; }
+.who-card.cur { outline: 3px solid var(--yellow); }
+.who-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; background: none; color: #fff; text-align: start; padding: 0; }
+.avatar { flex: none; width: 52px; height: 52px; border-radius: 50%; background: var(--yellow); color: var(--bg); display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 800; }
+.who-name { display: block; font-size: 22px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who-sub { display: block; font-size: 14px; color: var(--muted); }
+.who-card .icon-btn { width: 40px; height: 40px; border-radius: 12px; background: var(--bg); }
+
+/* the form */
+.form-main { flex: 1; width: 100%; max-width: 640px; margin: 0 auto; padding: 4px 24px 60px; }
+.form-card { border-radius: 26px; background: var(--panel); padding: 26px 28px; display: flex; flex-direction: column; gap: 16px; }
+.form-card h1 { margin: 0; font-size: 36px; font-weight: 800; }
+.form-sub { margin: 0; color: var(--muted); font-size: 17px; line-height: 1.5; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.flabel { font-size: 18px; font-weight: 700; }
+.form-card input, .form-card select { width: 100%; height: 50px; border-radius: 14px; border: 3px solid var(--path2); background: var(--bg); color: #fff; font: inherit; font-size: 19px; padding: 0 14px; }
+.form-card input:focus-visible, .form-card select:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.form-card select option { background: var(--bg); color: #fff; }
+.seg.wrap { flex-wrap: wrap; } .seg.wrap .seg-btn { flex: 1 1 110px; }
+.form-error { padding: 10px 14px; border-radius: 14px; background: var(--red); font-size: 17px; font-weight: 700; }
+.form-buttons { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+
+/* learn */
+#screen-learn { height: 100vh; overflow: auto; }
+.learn-main { flex: 1; min-height: 0; width: 100%; max-width: 1240px; margin: 0 auto; padding: 4px 36px 28px; display: flex; flex-direction: column; gap: 16px; }
+.learn-body { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
+.learn-words { flex: 1 1 320px; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; max-height: 70vh; overflow: auto; padding: 4px; }
+.lw { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 8px; border-radius: 16px; background: var(--panel); color: #fff; box-shadow: 0 4px 0 #1C1150; font-size: 19px; font-weight: 700; }
+.lw small { font-size: 13px; color: var(--muted); font-weight: 400; } .lw .ls { font-size: 14px; color: var(--yellow); letter-spacing: 1px; min-height: 18px; }
+.lw.sel { background: var(--yellow); color: var(--bg); } .lw.sel small { color: var(--bg); } .lw.sel .ls { color: var(--bg); }
+.learn-side { flex: 1 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.learn-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.learn-pick { font-size: 26px; font-weight: 800; color: var(--yellow); }
+.learn-ref-slot { display: flex; } .learn-ref-slot .ref-card { flex: 1 1 100%; }
+.learn-note { flex: none; }
+
+/* progress */
+.prog-main { flex: 1; width: 100%; max-width: 1200px; margin: 0 auto; padding: 4px 36px 40px; display: flex; flex-direction: column; gap: 18px; }
+.export-btn { flex: none; min-width: 130px; }
+.export-msg { padding: 10px 16px; border-radius: 14px; background: var(--panel); font-size: 16px; line-height: 1.6; word-break: break-all; }
+.export-msg a { color: var(--yellow); font-weight: 700; }
+.prog-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.ptile { border-radius: 20px; background: var(--panel); padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+.ptile b { font-size: 36px; font-weight: 800; line-height: 1.1; } .ptile span { font-size: 15px; color: var(--muted); }
+.ptile.accent b { color: var(--yellow); }
+.prog-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
+.prog-card { border-radius: 22px; background: var(--panel); padding: 16px 20px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.prog-card h2 { margin: 0; font-size: 22px; font-weight: 800; }
+.chart { position: relative; min-height: 190px; }
+.chart svg { display: block; width: 100%; height: 190px; overflow: visible; }
+.chart .grid { stroke: rgba(255,255,255,.14); stroke-width: 1; } .chart .axis-t { fill: var(--muted); font-size: 12px; font-family: inherit; }
+.chart .val-t { fill: #fff; font-size: 12px; font-weight: 700; font-family: inherit; }
+.chart .mark { fill: var(--yellow); } .chart .hit:hover + .mark, .chart .hit:focus + .mark, .chart g.on .mark { fill: #fff; }
+.chart .hit { fill: transparent; cursor: default; outline: none; }
+.chart-tip { position: absolute; z-index: 5; pointer-events: none; padding: 6px 12px; border-radius: 12px; background: var(--bg); border: 2px solid var(--path2); font-size: 15px; font-weight: 600; white-space: nowrap; transform: translate(-50%, -100%); }
+.chart-empty { color: var(--muted); font-size: 17px; padding: 50px 0; text-align: center; }
+.chart-note { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.chart-table summary { cursor: pointer; font-size: 15px; color: var(--muted); }
+.chart-table table, .word-table { width: 100%; border-collapse: collapse; font-size: 16px; }
+.chart-table td, .chart-table th { padding: 4px 8px; text-align: start; }
+.hard-list { margin: 0; padding-inline-start: 26px; display: flex; flex-direction: column; gap: 8px; font-size: 19px; font-weight: 700; }
+.hard-list small { color: var(--muted); font-weight: 400; font-size: 15px; }
+.hard-empty { list-style: none; margin-inline-start: -26px; color: var(--muted); font-weight: 400; font-size: 17px; }
+.table-wrap { max-height: 360px; overflow: auto; border-radius: 14px; background: var(--bg); }
+.word-table th { position: sticky; top: 0; background: var(--path); text-align: start; padding: 8px 12px; font-size: 15px; font-weight: 700; }
+.word-table td { padding: 7px 12px; border-top: 1px solid var(--path); } .word-table tr:hover td { background: rgba(255,255,255,.04); }
+.word-table .ok { color: var(--lm-body); } .word-table .no { color: #FF8F9B; } .word-table .st { color: var(--yellow); letter-spacing: 1px; white-space: nowrap; }
+.word-table .num { text-align: center; }
+
 /* تقليل الحركة: بدون حركات مستمرة ولا اهتزاز ولا قصاصات */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -269,5 +352,6 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 
 @media (max-width: 720px) {
   .top { padding: 12px 16px; } .home-main, .levels-main, .play-main { padding-inline: 16px; }
-  .home-text h1 { font-size: 44px; } .word { font-size: 42px; } } .node { width: 96px; }
+  .home-text h1 { font-size: 44px; } .word { font-size: 42px; } .node { width: 96px; }
+  .prog-main, .learn-main, .who-main { padding-inline: 16px; }
 }

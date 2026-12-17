@@ -41,6 +41,18 @@
   </div>
 </div>
 
+<!-- تأكيد -->
+<div id="confirm" class="modal" hidden role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">
+  <div class="modal-card">
+    <h2 id="confirm-title">متأكد؟</h2>
+    <p id="confirm-text" class="confirm-text"></p>
+    <div class="calib-buttons">
+      <button id="confirm-no" class="btn3d btn-ink small-btn">لا، رجوع</button>
+      <button id="confirm-yes" class="btn3d btn-yellow small-btn">نعم، احذف</button>
+    </div>
+  </div>
+</div>
+
 <!-- معايرة الكاميرا -->
 <div id="calib" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="calib-title">
   <div class="modal-card calib-card">
@@ -62,6 +74,7 @@
   <header class="top">
     <div class="brand"><span class="logo"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#2A1A6E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11V6a1.5 1.5 0 0 1 3 0v5"/><path d="M10 10V4.5a1.5 1.5 0 0 1 3 0V10"/><path d="M13 10V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M16 9.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-.5a6 6 0 0 1-5-2.7L4 14.5a1.6 1.6 0 0 1 2.6-1.9L8 14"/></svg></span><span class="brand-name">إشارتي</span></div>
     <div class="chips">
+      <button id="who-chip" class="chip chip-btn" title="غيّر اللاعب" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg><b id="who-name"></b><span aria-hidden="true">▾</span></button>
       <span class="chip"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path class="i-star" d="M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z"/></svg><b id="home-points">0</b> نقطة</span>
       <span class="chip"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path class="i-star-soft" d="M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z"/></svg><b id="home-stars">0</b> نجمة</span>
     </div>
@@ -72,6 +85,10 @@
       <h1>إيدك بتحكي،<br><span class="yellow">وإشارتي بتعلّمك</span></h1>
       <p>شوف الإشارة، قلّدها قدّام الكاميرا، واكسب نجوم. 151 كلمة بانتظارك، من "السلام عليكم" لـ"شكراً".</p>
       <div class="btn-row"><button id="go-levels" class="btn3d btn-yellow big-cta pulse"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z" fill="#2A1A6E"/></svg>العب</button></div>
+      <div class="btn-row sub-row">
+        <button id="go-learn" class="btn3d btn-white mid-cta">تعلّم الكلمات</button>
+        <button id="go-progress" class="btn3d btn-white mid-cta">تقدّمي</button>
+      </div>
     </section>
     <section class="home-mascot">
       <div class="bob mascot">
@@ -115,6 +132,7 @@
   <header class="top play-top">
     <button id="back" class="icon-btn" aria-label="رجوع للخريطة"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
     <div id="segments" class="segments" role="img"></div>
+    <span id="practice-tag" class="practice-tag" hidden>تدريب حر: بدون قلوب ولا نقاط</span>
     <div id="hearts" class="hearts" role="img"></div>
     <span class="chip big-chip"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path class="i-star" d="M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z"/></svg><b id="points">0</b></span>
   </header>
@@ -174,6 +192,10 @@
         <div id="notice" class="notice" hidden></div>
         <div class="action-row">
           <span id="diag" class="diag-line" hidden></span>
+          <div id="practice-nav" class="practice-nav" hidden>
+            <button id="prac-prev" class="btn3d btn-white small-btn">السابقة</button>
+            <button id="prac-next" class="btn3d btn-white small-btn">التالية</button>
+          </div>
           <button id="start" class="btn3d btn-yellow action-btn" disabled>ابدأ</button>
         </div>
         <details id="diag-panel" class="diag-panel" hidden>
@@ -211,6 +233,100 @@
         <button id="res-next" class="btn3d btn-yellow res-btn">رجوع للخريطة</button>
         <button id="again" class="btn3d btn-ink res-btn">العب مرة ثانية</button>
       </div>
+    </section>
+  </main>
+</div>
+
+<!-- ======================= مين بيلعب؟ ======================= -->
+<div id="screen-who" class="screen" hidden>
+  <header class="top">
+    <button id="who-back" class="icon-btn" aria-label="رجوع" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+    <span class="brand-name small">إشارتي</span>
+    <span></span>
+  </header>
+  <main class="who-main">
+    <h1 class="who-title">مين بيلعب؟</h1>
+    <div id="who-list" class="who-list"></div>
+    <button id="who-new" class="btn3d btn-yellow mid-cta">+ لاعب جديد</button>
+  </main>
+</div>
+
+<!-- ======================= ملف اللاعب (تسجيل / تعديل) ======================= -->
+<div id="screen-profile" class="screen" hidden>
+  <header class="top">
+    <button id="pf-back" class="icon-btn" aria-label="رجوع" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+    <span class="brand-name small">إشارتي</span>
+    <span></span>
+  </header>
+  <main class="form-main">
+    <form id="pf-form" class="form-card" autocomplete="off" novalidate>
+      <h1 id="pf-title">أهلاً فيك!</h1>
+      <p id="pf-sub" class="form-sub">عرّفنا عليك قبل ما نبلّش. بنحفظ الإجابات على جهازك بس.</p>
+      <label class="field"><span class="flabel">الاسم</span><input id="pf-name" type="text" maxlength="30" placeholder="اكتب اسمك"></label>
+      <label class="field"><span class="flabel">الفئة العمرية</span><select id="pf-age"></select></label>
+      <label class="field"><span class="flabel">سبب الاستخدام</span><select id="pf-reason"></select></label>
+      <div class="field"><span class="flabel">مستوى لغة الإشارة</span><div id="pf-level" class="seg wrap" role="radiogroup" aria-label="مستوى لغة الإشارة"></div></div>
+      <div class="field"><span class="flabel">اليد المفضّلة</span><div id="pf-hand" class="seg wrap" role="radiogroup" aria-label="اليد المفضّلة"></div>
+        <span class="set-note">اليد اللي بتشير فيها غالباً. اللعبة بتستخدمها لتضبط الكاميرا (نفس خيار --dominant-hand).</span></div>
+      <div id="pf-error" class="form-error" role="alert" hidden></div>
+      <div class="form-buttons">
+        <button id="pf-save" type="submit" class="btn3d btn-yellow mid-cta">يلا نبلّش</button>
+        <button id="pf-delete" type="button" class="btn3d btn-ink small-btn" hidden>احذف هالملف</button>
+      </div>
+    </form>
+  </main>
+</div>
+
+<!-- ======================= تعلّم ======================= -->
+<div id="screen-learn" class="screen" hidden>
+  <header class="top">
+    <button id="learn-back" class="icon-btn" aria-label="رجوع للرئيسية"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+    <span class="brand-name small">تعلّم الكلمات</span>
+    <span class="chip"><b id="learn-count">0</b> كلمة</span>
+  </header>
+  <main class="learn-main">
+    <nav id="learn-chips" class="world-chips" aria-label="العوالم"></nav>
+    <div class="learn-body">
+      <div id="learn-words" class="learn-words" role="list"></div>
+      <div class="learn-side">
+        <div class="learn-head">
+          <div id="learn-pick" class="learn-pick">اختار كلمة لتشوف إشارتها</div>
+          <button id="learn-practice" class="btn3d btn-yellow mid-cta" disabled>جرّب بنفسك (تدريب حر)</button>
+        </div>
+        <span class="set-note learn-note">التدريب الحر بدون قلوب ولا نقاط، وبينحسب بس بسجل محاولاتك.</span>
+        <div id="learn-ref-slot" class="learn-ref-slot"></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- ======================= تقدّمي ======================= -->
+<div id="screen-progress" class="screen" hidden>
+  <header class="top">
+    <button id="prog-back" class="icon-btn" aria-label="رجوع للرئيسية"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+    <span class="brand-name small">تقدّمي</span>
+    <button id="prog-export" class="btn3d btn-yellow small-btn export-btn">تصدير CSV</button>
+  </header>
+  <main class="prog-main">
+    <div id="prog-export-msg" class="export-msg" hidden></div>
+    <div id="prog-tiles" class="prog-tiles"></div>
+    <div class="prog-grid">
+      <section class="prog-card">
+        <h2>الدقة اليومية</h2>
+        <div id="prog-chart" class="chart" role="img"></div>
+        <p class="chart-note">كل عمود يوم: ارتفاعه نسبة الإشارات الصح (اللعب العادي بس). مرّر الماوس فوق العمود لتشوف عدد المحاولات. الأقدم عالطرف اليمين.</p>
+        <details class="chart-table"><summary>عرض كجدول</summary><table id="prog-daily"></table></details>
+      </section>
+      <section class="prog-card">
+        <h2>أصعب 5 كلمات</h2>
+        <ol id="prog-hard" class="hard-list"></ol>
+        <p class="chart-note">الكلمات اللي غلطت فيها أكثر (جرّبتها مرتين على الأقل).</p>
+      </section>
+    </div>
+    <section class="prog-card">
+      <h2>كل كلمة</h2>
+      <div class="table-wrap"><table id="prog-table" class="word-table"></table></div>
+      <p id="prog-practice" class="chart-note"></p>
     </section>
   </main>
 </div>

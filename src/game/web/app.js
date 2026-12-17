@@ -4,6 +4,7 @@ const $ = (id) => document.getElementById(id);
 let ws = null, cfg = null, worlds = [], lastState = null, lastRes = null, view = "home", selWorld = null;
 let prev = { phase: "idle", count: null, word: null, hearts: null, roundKey: null };
 let endTimer = null, endShown = false, dev = false;
+let backTo = "levels", profilesData = null, learnWorld = null, learnWord = null;      // where the back button of the play screen goes; the profiles; the learning page
 const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const ICON_STAR = '<path d="M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z"/>';
@@ -32,7 +33,7 @@ drawMute();
 // ------------------------------------------------------------------ connection
 function connect() {
   ws = new WebSocket(`ws://${location.host}/ws`);
-  ws.onopen = async () => { $("conn").className = "conn on"; cfg = await (await fetch("/api/config")).json(); drawSilhouette(); loadWorlds(); };
+  ws.onopen = async () => { $("conn").className = "conn on"; cfg = await (await fetch("/api/config")).json(); drawSilhouette(); loadWorlds(); loadProfiles(); };
   ws.onclose = () => { $("conn").className = "conn off"; setTimeout(connect, 1500); };
   ws.onmessage = (ev) => {
     const m = JSON.parse(ev.data);
@@ -48,7 +49,7 @@ const send = (o) => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
 
 // ------------------------------------------------------------------ screens
 function show(name) {
-  for (const s of ["home", "levels", "play", "result"]) $("screen-" + s).hidden = s !== name;
+  for (const s of ["home", "levels", "play", "result", "who", "profile", "learn", "progress"]) $("screen-" + s).hidden = s !== name;
 }
 async function loadWorlds() {
   worlds = await (await fetch("/api/worlds")).json();
@@ -141,7 +142,7 @@ function focusCurrentNode() {
 }
 window.addEventListener("resize", drawPathLine);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawPathLine);
-function startWorld(w) { if (!w.unlocked) return; endShown = false; send({ cmd: "select_world", world: w.id }); }
+function startWorld(w) { if (!w.unlocked) return; endShown = false; backTo = "levels"; send({ cmd: "select_world", world: w.id }); }
 
 $("go-levels").onclick = () => { view = "levels"; loadWorlds(); render(lastState); };
 $("levels-back").onclick = () => { view = "home"; render(lastState); };
@@ -187,13 +188,18 @@ function render(s) {
   if (!s) { show(view); return; }
   lastState = s;
   const pts = s.total_points;
+  $("who-chip").hidden = !s.profile; $("who-name").textContent = s.profile ? s.profile.name : "";
+  if (s.profiles_enabled && !s.profile && profilesData && !["who", "profile"].includes(view)) routeProfile();       // no player chosen: the registration / "who plays" screen
   $("home-points").textContent = pts; $("levels-points").textContent = pts;
   $("diag").textContent = `الكاميرا: ${s.camera || "?"} – ${s.camera_fps} إطار/ث (معالجة ${s.proc_fps}) – سطوع ${s.luma}` + (s.gain > 1.05 ? ` (تصحيح ×${s.gain})` : "") + ` – ${s.camera_name || "?"} – الكاميرا الخام: ${rawCameraText(s.camera_profile)}` + (s.error ? ` – ${s.error}` : "");
   drawSettings(s);
   const r = s.round;
   if (!r) {
     clearTimeout(endTimer); endTimer = null; endShown = false; prev.word = null; prev.hearts = null; prev.roundKey = null;
-    if (view === "play" || view === "result") { view = "levels"; loadWorlds(); }
+    if (view === "play" || view === "result") {
+      view = backTo;
+      if (view === "levels") loadWorlds(); else if (view === "learn") { placeRef("learn"); drawLearn(); }
+    }
     show(view); prev.view = view; return;
   }
   // a round is on: the play screen, then (after a short pause to see the last banner) the result screen
@@ -206,7 +212,8 @@ function render(s) {
   if (view === "result" && r.status === "playing") view = "play";
   prev.roundKey = key;
   show(view);
-  if (view === "play" && prev.view !== "play") drawSilhouette();
+  if (view === "play" && prev.view !== "play") { placeRef("play"); drawSilhouette(); }
+  $("screen-play").classList.toggle("practice", !!r.practice); $("practice-tag").hidden = !r.practice; drawPracticeNav(s, r);
   prev.view = view;
   if (view === "result") return;
 
@@ -228,9 +235,9 @@ function render(s) {
   const st = $("start");
   st.disabled = running || r.status !== "playing" || !s.ready.ok;
   st.hidden = r.status !== "playing";
-  const passed = s.phase === "result" && lastRes && lastRes.success;
+  const passed = !r.practice && s.phase === "result" && lastRes && lastRes.success;
   st.classList.toggle("next", !!passed);
-  st.textContent = passed ? "الكلمة التالية" : s.phase === "result" ? "حاول مرة ثانية" : `ابدأ (${s.attempt_seconds} ثواني)`;
+  st.textContent = passed ? "الكلمة التالية" : s.phase === "result" ? (r.practice ? "جرّب مرة ثانية" : "حاول مرة ثانية") : `ابدأ (${s.attempt_seconds} ثواني)`;
   $("notice").hidden = !s.notice; $("notice").textContent = s.notice || "";
   if (running) $("banner").hidden = true;
   $("judge").hidden = s.phase !== "evaluating";
@@ -262,7 +269,7 @@ function drawSettings(s) {
   $("pv-mirror").classList.toggle("on", mirror); $("pv-normal").classList.toggle("on", !mirror);
   const p = s.camera_profile || {};
   $("cal-status").textContent = `الكاميرا الخام: ${rawCameraText(p)}` + (p.input_flipped ? " – بنعكسها قبل المودل" : "");
-  if (prev.refFlip !== undefined && prev.refFlip !== s.ref_flip && prev.word) loadReference(prev.word);    // the reference follows the preview
+  if (prev.refFlip !== undefined && prev.refFlip !== s.ref_flip && ref.word) loadReference(ref.word);    // the reference follows the preview
   prev.refFlip = s.ref_flip;
   drawCameras(s);
   const c = s.calibration || {};
@@ -329,6 +336,15 @@ function showResult(res) {
     b.className = "banner warn";
     b.innerHTML = `<svg width="46" height="46" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 1.5 21h21z" fill="#FF8A3D"/><path d="M12 10v5M12 17.5v1" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
       <div><span class="bt">${res.message}</span><span class="bs">ما انخسر قلب. حاول مرة ثانية.</span></div>`;
+  } else if (res.practice) {      // free practice: no stars, no points, no heart
+    const ok = res.success;
+    b.className = "banner " + (ok ? "ok" : "warn");
+    const near = !ok && res.nearest_wrong ? `حركتك كانت أقرب لإشارة "${esc(res.nearest_wrong.ar)}". شوف المرجع وجرّب كمان.` : "شوف المرجع وجرّب كمان.";
+    b.innerHTML = ok ? `<svg width="46" height="46" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#FFFFFF"/><path d="M7 12.5l3.2 3.2L17.5 8.5" fill="none" stroke="#1A7A4B" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div><span class="bt">برافو! إشارة صحيحة</span><span class="bs">تدريب حر: بدون نقاط</span></div>`
+      : `<svg width="46" height="46" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#FFC93C"/><path d="M12 7v6M12 16v1" stroke="#2A1A6E" stroke-width="2.6" stroke-linecap="round"/></svg>
+      <div><span class="bt">لسا مش تماماً</span><span class="bs">${near} (بدون قلوب)</span></div>`;
+    if (ok) { confetti(); play("success"); }
   } else if (res.success) {
     b.className = "banner ok";
     b.innerHTML = `<svg width="46" height="46" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#FFFFFF"/><path d="M7 12.5l3.2 3.2L17.5 8.5" fill="none" stroke="#1A7A4B" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -341,7 +357,7 @@ function showResult(res) {
       <div><span class="bt">كراك! انكسر قلب</span><span class="bs">${near}${res.sign_found ? "" : " (ما انكشفت إشارة بوضوح: ارفع يدك وحرّكها)"}</span></div>`;
     play("heart");
   }
-  if (res.round && res.round.status === "won") setTimeout(() => play("level"), 900);
+  if (res.round && res.round.status === "won" && !res.practice) setTimeout(() => play("level"), 900);
   fillDiagnostics(res);
   if (lastState) render(lastState);
 }
@@ -498,5 +514,240 @@ document.addEventListener("fullscreenchange", () => { if (!document.fullscreenEl
 
 // ------------------------------------------------------------------ buttons
 $("start").onclick = () => { $("banner").hidden = true; lastRes = null; send({ cmd: "start_attempt" }); };
-$("back").onclick = () => { send({ cmd: "abandon" }); view = "levels"; endShown = false; clearTimeout(endTimer); endTimer = null; setTimeout(loadWorlds, 300); show("levels"); };
+$("back").onclick = () => { send({ cmd: "abandon" }); view = backTo; if (view === "learn") { placeRef("learn"); drawLearn(); } endShown = false; clearTimeout(endTimer); endTimer = null; setTimeout(loadWorlds, 300); show(view); };
+
+// ------------------------------------------------------------------ helpers
+const esc = (t) => String(t == null ? "" : t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+async function api(method, url, body) {
+  const r = await fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
+  let j = null;
+  try { j = await r.json(); } catch (e) { /* no body */ }
+  if (!r.ok) throw new Error((j && j.detail) || "صار خطأ، جرّب مرة ثانية");
+  return j;
+}
+function goto(name) { view = name; show(name); }
+const askConfirm = (title, text, yes) => new Promise((done) => {
+  $("confirm-title").textContent = title; $("confirm-text").textContent = text; $("confirm-yes").textContent = yes; $("confirm").hidden = false;
+  const end = (v) => { $("confirm").hidden = true; $("confirm-yes").onclick = $("confirm-no").onclick = null; done(v); };
+  $("confirm-yes").onclick = () => end(true); $("confirm-no").onclick = () => end(false);
+});
+
+// ------------------------------------------------------------------ player profiles: registration, who plays, edit, delete
+// the profile is kept by the server (game_data/profiles.json); the last player enters directly, the dominant hand is the flip of --dominant-hand
+async function loadProfiles() {
+  try { profilesData = await api("GET", "/api/profiles"); } catch (e) { return; }
+  routeProfile();
+}
+function routeProfile() {
+  const d = profilesData;
+  if (!d || !d.enabled || d.active_id) return;
+  if (d.profiles.length) openWho(); else openForm(null);
+}
+const optLabel = (field, key) => { const o = profilesData && profilesData.options[field].find((x) => x.key === key); return o ? o.label : key; };
+function openWho() {
+  const d = profilesData, box = $("who-list");
+  box.innerHTML = "";
+  for (const p of d.profiles) {
+    const card = document.createElement("div");
+    card.className = "who-card" + (p.id === d.active_id ? " cur" : "");
+    const pick = document.createElement("button");
+    pick.className = "who-pick";
+    pick.innerHTML = '<span class="avatar"></span><span><span class="who-name"></span><span class="who-sub"></span></span>';
+    pick.querySelector(".avatar").textContent = [...p.name][0] || "?";
+    pick.querySelector(".who-name").textContent = p.name;
+    pick.querySelector(".who-sub").textContent = `${optLabel("age_group", p.age_group)} – ${optLabel("sign_level", p.sign_level)}`;
+    pick.onclick = () => pickPlayer(p.id);
+    const edit = document.createElement("button"), del = document.createElement("button");
+    edit.className = del.className = "icon-btn";
+    edit.setAttribute("aria-label", "تعديل " + p.name); del.setAttribute("aria-label", "حذف " + p.name);
+    edit.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
+    del.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>';
+    edit.onclick = () => openForm(p.id);
+    del.onclick = () => deletePlayer(p);
+    card.append(pick, edit, del);
+    box.appendChild(card);
+  }
+  $("who-back").hidden = !d.active_id;
+  goto("who");
+}
+async function afterSwitch() {
+  lastRes = null; prev.word = null; endShown = false; backTo = "levels";
+  await loadProfiles();
+  await loadWorlds();
+}
+async function pickPlayer(id) {
+  try { await api("POST", `/api/profiles/${id}/select`); } catch (e) { alert(e.message); return; }
+  await afterSwitch(); goto("home");
+}
+async function deletePlayer(p) {
+  const ok = await askConfirm("حذف الملف", `رح تنحذف نقاط ونجوم وسجل محاولات "${p.name}" من هالجهاز. التسجيلات (نقاط الهيكل بدون صور) بتضل بمجلد game_attempts. تكمّل؟`, "نعم، احذف");
+  if (!ok) return;
+  try { await api("DELETE", `/api/profiles/${p.id}`); } catch (e) { alert(e.message); return; }
+  await afterSwitch();
+  if (profilesData.profiles.length) openWho(); else openForm(null);
+}
+$("who-chip").onclick = () => openWho();
+$("who-new").onclick = () => openForm(null);
+$("who-back").onclick = () => goto("home");
+
+let form = { id: null, level: null, hand: null };
+function fillSelect(sel, field, value) {
+  sel.innerHTML = '<option value="">اختار…</option>' + profilesData.options[field].map((o) => `<option value="${esc(o.key)}">${esc(o.label)}</option>`).join("");
+  sel.value = value || "";
+}
+function fillSeg(box, field, value, onPick) {
+  box.innerHTML = "";
+  for (const o of profilesData.options[field]) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "btn3d seg-btn" + (o.key === value ? " on" : ""); b.textContent = o.label; b.dataset.key = o.key;
+    b.setAttribute("role", "radio"); b.setAttribute("aria-checked", o.key === value ? "true" : "false");
+    b.onclick = () => { onPick(o.key); for (const x of box.children) { const on = x.dataset.key === o.key; x.classList.toggle("on", on); x.setAttribute("aria-checked", on); } };
+    box.appendChild(b);
+  }
+}
+function openForm(id) {
+  const p = id ? profilesData.profiles.find((x) => x.id === id) : null;
+  form = { id, level: p ? p.sign_level : null, hand: p ? p.dominant_hand : null };
+  $("pf-title").textContent = p ? "تعديل الملف" : "أهلاً فيك!";
+  $("pf-sub").textContent = p ? "غيّر اللي بدك إياه واحفظ." : "عرّفنا عليك قبل ما نبلّش. بنحفظ الإجابات على جهازك بس.";
+  $("pf-save").textContent = p ? "حفظ" : "يلا نبلّش";
+  $("pf-name").value = p ? p.name : "";
+  fillSelect($("pf-age"), "age_group", p && p.age_group); fillSelect($("pf-reason"), "reason", p && p.reason);
+  fillSeg($("pf-level"), "sign_level", form.level, (k) => { form.level = k; });
+  fillSeg($("pf-hand"), "dominant_hand", form.hand, (k) => { form.hand = k; });
+  $("pf-error").hidden = true; $("pf-delete").hidden = !p;
+  $("pf-back").hidden = !profilesData.profiles.length;
+  goto("profile");
+  setTimeout(() => $("pf-name").focus(), 50);
+}
+$("pf-back").onclick = () => openWho();
+$("pf-delete").onclick = () => { const p = profilesData.profiles.find((x) => x.id === form.id); if (p) deletePlayer(p); };
+$("pf-form").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const data = { name: $("pf-name").value, age_group: $("pf-age").value, reason: $("pf-reason").value, sign_level: form.level, dominant_hand: form.hand };
+  try {
+    if (form.id) { await api("PUT", `/api/profiles/${form.id}`, data); await loadProfiles(); openWho(); return; }
+    await api("POST", "/api/profiles", data);
+  } catch (e) { $("pf-error").textContent = e.message; $("pf-error").hidden = false; return; }
+  await afterSwitch(); goto("home");
+};
+
+// ------------------------------------------------------------------ learning page: words by world, the reference sign, free practice
+function placeRef(where) {                                   // the reference card is ONE element that lives in the play screen or in the learning page
+  const card = $("ref-card");
+  if (where === "learn") { if (card.parentElement !== $("learn-ref-slot")) $("learn-ref-slot").appendChild(card); }
+  else { const stage = document.querySelector("#screen-play .stage"); if (card.parentElement !== stage) stage.insertBefore(card, stage.firstChild); }
+}
+async function openLearn() {
+  await loadWorlds();
+  if (!learnWorld || !worldById(learnWorld)) learnWorld = (worlds[0] || {}).id;
+  placeRef("learn"); drawLearn(); goto("learn");
+}
+function drawLearn() {
+  const chips = $("learn-chips");
+  chips.innerHTML = "";
+  worlds.forEach((w) => {
+    const b = document.createElement("button");
+    b.className = "wchip btn3d" + (w.id === learnWorld ? " sel" : "");
+    b.textContent = `${worldNumber(w)}. ${w.name_ar}`;
+    b.onclick = () => { learnWorld = w.id; drawLearn(); };
+    chips.appendChild(b);
+  });
+  const w = worldById(learnWorld), box = $("learn-words");
+  box.innerHTML = "";
+  if (!w) return;
+  $("learn-count").textContent = w.words.length;
+  for (const x of w.words) {
+    const b = document.createElement("button");
+    b.className = "lw btn3d" + (x.id === learnWord ? " sel" : "");
+    b.setAttribute("role", "listitem");
+    b.innerHTML = '<span class="lar"></span><small class="len"></small><span class="ls"></span>';
+    b.querySelector(".lar").textContent = x.ar; b.querySelector(".len").textContent = x.en;
+    b.querySelector(".ls").textContent = x.best_stars > 0 ? "★".repeat(x.best_stars) : "";
+    b.onclick = () => pickLearnWord(x.id);
+    box.appendChild(b);
+  }
+  const cur = w.words.find((x) => x.id === learnWord);
+  $("learn-pick").textContent = cur ? `${cur.ar} (${cur.en})` : "اختار كلمة لتشوف إشارتها";
+  $("learn-ref-slot").hidden = !cur; $("learn-practice").disabled = !cur;
+}
+function pickLearnWord(id) {
+  learnWord = id; drawLearn();
+  const x = worldById(learnWorld).words.find((y) => y.id === id);
+  $("ref-word").textContent = x.ar; loadReference(id);
+}
+$("go-learn").onclick = () => openLearn();
+$("learn-back").onclick = () => goto("home");
+$("learn-practice").onclick = () => { if (!learnWord) return; backTo = "learn"; endShown = false; lastRes = null; $("banner").hidden = true; send({ cmd: "start_practice", word: learnWord }); };
+function drawPracticeNav(s, r) {                             // previous / next word of the world while practising
+  $("practice-nav").hidden = !r.practice;
+  if (!r.practice || !r.word) return;
+  const w = worldById(r.world), i = w ? w.words.findIndex((x) => x.id === r.word.id) : -1;
+  const running = ["countdown", "recording", "evaluating"].includes(s.phase);
+  const go = (j) => () => { learnWord = w.words[j].id; $("banner").hidden = true; lastRes = null; send({ cmd: "start_practice", word: learnWord }); };
+  $("prac-prev").disabled = running || i <= 0; $("prac-next").disabled = running || i < 0 || i >= w.words.length - 1;
+  $("prac-prev").onclick = go(i - 1); $("prac-next").onclick = go(i + 1);
+}
+
+// ------------------------------------------------------------------ progress page: numbers, chart, hardest words, table per word, CSV
+const pct = (x) => Math.round(100 * x);
+const dmy = (day) => { const [, m, d] = day.split("-"); return `${Number(d)}/${Number(m)}`; };
+const stamp = (t) => (t ? `${dmy(t.slice(0, 10))} ${t.slice(11, 16)}` : "—");
+async function openProgress() {
+  if (!profilesData || !profilesData.active_id) return;
+  goto("progress");
+  $("prog-export-msg").hidden = true;
+  try { drawProgress(await api("GET", `/api/profiles/${profilesData.active_id}/stats`)); }
+  catch (e) { $("prog-tiles").textContent = e.message; }
+}
+function drawProgress(st) {
+  const m = st.summary;
+  const tile = (n, label, accent) => `<div class="ptile${accent ? " accent" : ""}"><b>${esc(n)}</b><span>${esc(label)}</span></div>`;
+  $("prog-tiles").innerHTML = tile(m.total_points, "نقطة (السكور الكلي)", true) + tile(`${m.stars}/${m.max_stars}`, "نجمة") + tile(`${m.words_learned}/${m.words_total}`, "كلمة تعلّمتها") +
+    tile(m.accuracy === null ? "—" : pct(m.accuracy) + "%", m.attempts ? `نسبة الصح (${m.correct} من ${m.attempts} محاولة)` : "نسبة الصح (لسا ما في محاولات)");
+  drawChart(st.daily);
+  $("prog-daily").innerHTML = "<tr><th>اليوم</th><th>محاولات</th><th>صح</th><th>الدقة</th></tr>" + st.daily.map((d) => `<tr><td>${dmy(d.day)}</td><td>${d.attempts}</td><td>${d.correct}</td><td>${pct(d.accuracy)}%</td></tr>`).join("");
+  $("prog-hard").innerHTML = st.hardest.length
+    ? st.hardest.map((h) => `<li>${esc(h.ar)} <small>غلطت ${h.wrong} من ${h.attempts} (${pct(h.fail_rate)}%)</small></li>`).join("")
+    : '<li class="hard-empty">لسا ما في كلمات صعبة: لما تجرّب كلمة مرتين أو أكثر وتغلط، بتظهر هون.</li>';
+  const head = "<tr><th>الكلمة</th><th>العالم</th><th class=num>محاولات</th><th class=num>صح</th><th class=num>غلط</th><th>أفضل تقييم</th><th>آخر محاولة</th></tr>";
+  $("prog-table").innerHTML = head + (st.words.length ? st.words.map((w) =>
+    `<tr><td>${esc(w.ar)}</td><td>${esc(w.world_ar)}</td><td class=num>${w.attempts}</td><td class="num ok">${w.correct}</td><td class="num no">${w.wrong}</td>` +
+    `<td class="st">${w.best_stars ? "★".repeat(w.best_stars) + "☆".repeat(3 - w.best_stars) : "—"}</td><td>${stamp(w.last_t)} ${w.last_t ? (w.last_ok ? '<span class="ok">✓</span>' : '<span class="no">✗</span>') : ""}</td></tr>`).join("")
+    : '<tr><td colspan="7" class="chart-empty">لسا ما في كلمات. العب وبيظهر تقدّمك هون.</td></tr>');
+  $("prog-practice").textContent = m.practice_attempts ? `التدريب الحر: ${m.practice_attempts} محاولة (ما انحسبوا بالجدول ولا بنسبة الصح).` : "";
+}
+function drawChart(daily) {
+  const box = $("prog-chart");
+  if (!daily.length) { box.innerHTML = '<div class="chart-empty">لسا ما في محاولات. العب وبيظهر تقدّمك هون.</div>'; box.setAttribute("aria-label", "ما في بيانات بعد"); return; }
+  const W = Math.max(box.clientWidth || 560, 280), H = 190, L = 48, T = 14, B = 26, pw = W - L - 8, ph = H - T - B, n = daily.length, slot = pw / n, bw = Math.min(28, slot * 0.6), y0 = T + ph;
+  const yAt = (p) => T + ph * (1 - p);
+  let g = [0, 0.5, 1].map((p) => `<line class="grid" x1="${L}" x2="${W - 8}" y1="${yAt(p)}" y2="${yAt(p)}"/><text class="axis-t" x="${L - 6}" y="${yAt(p) + 4}" text-anchor="end">${pct(p)}%</text>`).join("");
+  const every = Math.max(1, Math.ceil(34 / slot));
+  daily.forEach((d, i) => {                                   // the oldest day is on the right (the start is on the right in this page), the newest on the left
+    const x = L + pw - (i + 1) * slot + (slot - bw) / 2, h = ph * d.accuracy, y = y0 - h, r = Math.min(4, h / 2), cx = x + bw / 2;
+    const bar = h > 0 ? `<path class="mark" d="M${x},${y0} L${x},${y + r} Q${x},${y} ${x + r},${y} L${x + bw - r},${y} Q${x + bw},${y} ${x + bw},${y + r} L${x + bw},${y0} Z"/>` : `<rect class="mark" x="${x}" y="${y0 - 2}" width="${bw}" height="2"/>`;
+    const tip = `${dmy(d.day)}: ${d.attempts} محاولة، ${d.correct} صح (${pct(d.accuracy)}%)`;
+    g += `<g class="bar" tabindex="0" data-tip="${esc(tip)}" data-x="${cx}" data-y="${y}" aria-label="${esc(tip)}"><rect class="hit" x="${L + pw - (i + 1) * slot}" y="${T}" width="${slot}" height="${ph + B}"/>${bar}</g>`;
+    if ((daily.length - 1 - i) % every === 0) g += `<text class="axis-t" x="${cx}" y="${H - 6}" text-anchor="middle">${dmy(d.day)}</text>`;
+    if (i === n - 1) g += `<text class="val-t" x="${cx}" y="${Math.max(y - 5, 11)}" text-anchor="middle">${pct(d.accuracy)}%</text>`;
+  });
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">${g}</svg><div class="chart-tip" hidden></div>`;
+  box.setAttribute("aria-label", `الدقة اليومية لآخر ${n} أيام: ` + daily.map((d) => `${dmy(d.day)} ${pct(d.accuracy)}%`).join("، "));
+  const tipEl = box.querySelector(".chart-tip");
+  const showTip = (el) => { tipEl.textContent = el.dataset.tip; tipEl.style.left = Math.min(Math.max(el.dataset.x, 80), W - 80) + "px"; tipEl.style.top = Math.max(Number(el.dataset.y), 30) + "px"; tipEl.hidden = false; };
+  box.querySelectorAll(".bar").forEach((el) => { el.onmouseenter = el.onfocus = () => showTip(el); el.onmouseleave = el.onblur = () => { tipEl.hidden = true; }; });
+}
+$("go-progress").onclick = () => openProgress();
+$("prog-back").onclick = () => goto("home");
+$("prog-export").onclick = async () => {
+  const id = profilesData && profilesData.active_id, box = $("prog-export-msg");
+  if (!id) return;
+  try {
+    const r = await api("POST", `/api/profiles/${id}/export`);
+    box.innerHTML = 'انحفظ الملف (<span class="n"></span> محاولة): <span class="p" dir="ltr"></span> – <a download>نزّل نسخة</a>. الاسم مش مكتوب بالملف، بس رقم اللاعب.';
+    box.querySelector(".n").textContent = r.rows; box.querySelector(".p").textContent = r.path; box.querySelector("a").href = `/api/profiles/${id}/export.csv`;
+  } catch (e) { box.textContent = e.message; }
+  box.hidden = false;
+};
 connect();

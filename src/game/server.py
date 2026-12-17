@@ -38,7 +38,7 @@ import live_demo as ld  # noqa: E402
 import prepare_data as pp  # noqa: E402
 import sign_logic as sl  # noqa: E402
 from game import calibration as cal, camera_quality as cq, cameras as cams, logic, readiness, variants  # noqa: E402
-from game import settings as gset  # noqa: E402
+from game import profiles as prof, settings as gset, stats as gstats  # noqa: E402
 
 ROOT = HERE.parent.parent
 DEFAULT_CHECKPOINT = ROOT / "outputs" / "runs" / "final_all_persons_cnn_transformer_noflip_n23" / "best.pt"
@@ -52,10 +52,11 @@ class Engine:
     calib, calib_active, calib_show_until, flipped = None, False, 0.0, False
     camera_cli, cameras, camera_sel, camera_reason, camera_missing, _reopen = None, [], None, "", None, False
     calib_cfg = dict(dataset_view="mirrored", hold_seconds=2.0, auto_prompt=True)
+    profiles, profile, hand_cli = None, None, None            # the player profiles (profiles.py); None = single player without profiles
 
-    def __init__(self, checkpoint=DEFAULT_CHECKPOINT, cfg=None, camera=None, video=None, dominant_hand="left",
+    def __init__(self, checkpoint=DEFAULT_CHECKPOINT, cfg=None, camera=None, video=None, dominant_hand=None,
                  progress_path=None, names_path=None, preview_width=None, attempts_dir=DEFAULT_ATTEMPTS, reference=None,
-                 resolution=(1280, 720), jpeg_quality=None, stream_fps=None, auto_tune=None, preview=None, settings_path=None):
+                 resolution=(1280, 720), jpeg_quality=None, stream_fps=None, auto_tune=None, preview=None, settings_path=None, profiles=None):
         self.cfg = cfg or logic.load_config()
         self.names = ld.load_names(names_path)
         self.worlds = logic.build_worlds(self.cfg, {k: list(v) for k, v in self.names.items()})
@@ -70,8 +71,11 @@ class Engine:
         self.cameras, self.camera_sel, self.camera_reason, self.camera_missing, self._reopen = [], None, "", None, False
         self.settings = gset.SettingsStore(settings_path)
         self.preview = preview or self.settings.preview                      # what the player sees: "mirror" | "normal" (display only)
-        self.cli_flip, self.cal_flip = dominant_hand == "right", False       # the frame is flipped before MediaPipe when exactly one of them is true
-        self.flipped = self.cli_flip
+        # the frame is flipped before MediaPipe when exactly one of cli_flip / cal_flip is true. cli_flip = the right hand: --dominant-hand if it was given,
+        # else the dominant hand of the profile that plays (left when there is none)
+        self.hand_cli, self.cal_flip, self.cli_flip, self.flipped = dominant_hand, False, False, False
+        self.profiles, self.profile = profiles, None
+        self._activate_profile()
         self.calib_cfg = dict(dataset_view="mirrored", hold_seconds=2.0, auto_prompt=True)
         self.calib_cfg.update(self.cfg.calibration)
         self.preview_width, self.jpeg_quality, self.stream_fps = int(self.qcfg["preview_width"]), int(self.qcfg["jpeg_quality"]), float(self.qcfg["stream_fps"])
@@ -121,6 +125,8 @@ class Engine:
                     self.select_world(msg.get("world"))
                 elif cmd == "start_attempt":
                     self.start_attempt(msg.get("word"))
+                elif cmd == "start_practice":
+                    self.start_practice(msg.get("word"))
                 elif cmd == "restart":
                     self.restart()
                 elif cmd == "abandon":
@@ -140,6 +146,103 @@ class Engine:
             return None
         except (ValueError, RuntimeError) as e:
             return {"type": "error", "message": str(e)}
+
+    # ------------------------------------------------------------------ player profiles
+    def _activate_profile(self):
+        """The profile of the player who plays now: his progress file and his hand (-> the flip before MediaPipe)."""
+        if self.profiles is not None:
+            self.profile = self.profiles.active()
+            self.progress = logic.Progress(self.profiles.progress_path(self.profile["id"])) if self.profile else logic.Progress(load=False)
+        self._apply_hand()
+
+    def _apply_hand(self):
+        hand = self.hand_cli or (self.profile["dominant_hand"] if self.profile else "left")
+        self.cli_flip = hand == "right"
+        self._apply_flip()
+
+    def _need_profiles(self):
+        if self.profiles is None:
+            raise RuntimeError("profiles are off (--no-profiles)")
+
+    def _require_profile(self):
+        if self.profiles is not None and self.profile is None:
+            raise RuntimeError("اختار اللاعب أول")
+
+    def _switch_player(self, change):
+        """Run change() (create / select / delete a profile) between players: a running attempt is refused, an open round of the old player is
+        saved into HIS progress first."""
+        self._need_profiles()
+        with self.lock:
+            if self._running():
+                raise RuntimeError("في محاولة شغّالة: استني تخلص")
+            self.abandon()
+            out = change()
+            self._activate_profile()
+        return out
+
+    def create_profile(self, data):
+        return self._switch_player(lambda: self.profiles.create(data))
+
+    def select_profile(self, pid):
+        return self._switch_player(lambda: self.profiles.select(pid))
+
+    def delete_profile(self, pid):
+        return self._switch_player(lambda: self.profiles.delete(pid))
+
+    def update_profile(self, pid, data):
+        self._need_profiles()
+        with self.lock:
+            p = self.profiles.update(pid, data)
+            self.profile = self.profiles.active()
+            self._apply_hand()
+        return p
+
+    def profiles_payload(self):
+        self._need_profiles()
+        opts = {k: [dict(key=a, label=b) for a, b in o.items()] for k, o in prof.OPTIONS.items()}
+        return dict(enabled=True, active_id=self.profiles.active_id(), profiles=self.profiles.list(), options=opts, labels=prof.FIELD_LABELS, name_max=prof.NAME_MAX)
+
+    def profile_stats(self, pid):
+        """The progress page of a player: summary, table per word, the hardest words and the days (stats.py)."""
+        self._need_profiles()
+        if self.profiles.get(pid) is None:
+            raise prof.ProfileError("لاعب غير موجود")
+        with self.lock:
+            progress = self.progress if self.profile and self.profile["id"] == pid else logic.Progress(self.profiles.progress_path(pid))
+            best, pts = dict(progress.data["best_stars"]), progress.data["total_points"]
+        return gstats.compute(self.profiles.read_history(pid), self.worlds, best, pts)
+
+    def profile_csv(self, pid):
+        self._need_profiles()
+        p = self.profiles.get(pid)
+        if p is None:
+            raise prof.ProfileError("لاعب غير موجود")
+        return gstats.csv_text(p, self.profiles.read_history(pid), self.worlds)
+
+    def export_csv_file(self, pid):
+        """Save the CSV into game_data/exports/ (the page also offers it as a download). Returns the path."""
+        text = self.profile_csv(pid)
+        d = self.profiles.dir / "exports"
+        d.mkdir(parents=True, exist_ok=True)
+        f = d / f"ishartee_{pid}_{time.strftime('%Y%m%d_%H%M%S')}.csv"
+        f.write_text(text, encoding="utf-8")                       # the text already starts with the BOM
+        return f
+
+    def _profile_tag(self, public=False):
+        p = self.profile
+        if p is None:
+            return None
+        keys = ("id", "name", "age_group", "reason", "sign_level", "dominant_hand") if public else ("id", "age_group", "reason", "sign_level", "dominant_hand")
+        return {k: p[k] for k in keys}                              # the recordings get the id and the answers, not the name
+
+    def _log_attempt(self, word, rd):
+        if self.profiles is None or self.profile is None:
+            return
+        practice = self.round.practice
+        self.profiles.append_history(self.profile["id"], dict(
+            t=time.strftime("%Y-%m-%d %H:%M:%S"), mode="practice" if practice else "play", world=self.round.world.id, word=word.id,
+            success=bool(rd["success"]), stars=int(rd["stars"]), points=0 if practice else int(rd["points"]), target_prob=rd["target_prob"],
+            target_rank=rd["target_rank"], predicted=(rd["predicted"] or {}).get("id", ""), valid=not rd.get("invalid"), saved_as=rd["saved_as"]))
 
     # ------------------------------------------------------------------ which camera
     def refresh_cameras(self):
@@ -230,6 +333,7 @@ class Engine:
     def select_world(self, wid):
         if self._running():
             raise RuntimeError("an attempt is running")
+        self._require_profile()
         w = self._world(wid)
         if wid not in self.progress.unlocked(self.worlds, self.cfg):
             raise ValueError(f"world {wid!r} is locked")
@@ -239,7 +343,21 @@ class Engine:
     def restart(self):
         if self.round is None:
             raise ValueError("no round")
+        if self.round.practice:
+            return self.start_practice(self.round.practice_word.id)
         self.select_world(self.round.world.id)
+
+    def start_practice(self, wid):
+        """Free practice of one word (the learning page): the same camera, position box, countdown and judging, but no hearts, no points, no stars,
+        no unlocking. Any word can be practised, also one of a locked world."""
+        if self._running():
+            raise RuntimeError("an attempt is running")
+        self._require_profile()
+        found = next(((w, wd) for wd in self.worlds for w in wd.words if w.id == wid), None)
+        if found is None:
+            raise ValueError(f"unknown word {wid!r}")
+        self._close_round()
+        self.round, self._recorded, self.phase, self.last_result, self.notice = logic.Round(found[1], self.cfg, practice_word=found[0]), False, "idle", None, None
 
     def abandon(self):
         self._attempt = None
@@ -267,7 +385,7 @@ class Engine:
 
     def _close_round(self):
         """Save the progress of a finished or abandoned round once."""
-        if self.round is not None and not self._recorded and self.round.attempts:
+        if self.round is not None and not self._recorded and self.round.attempts and not self.round.practice:
             self.progress.record_round(self.round)
             self.progress.save()
         self._recorded = True
@@ -283,7 +401,8 @@ class Engine:
                         luma=round(self.info["luma"], 1), gain=round(self.info["gain"], 2), tune=self.info["tune"],
                         hand_out=bool(self.hand_out_now and self.phase == "recording"), error=self.error,
                         preview=self.preview, ref_flip=self.reference_flip(), calibration=self._calibration_dict(), camera_profile=self._profile_dict(),
-                        camera_name=self.info.get("camera_name", ""), camera_list=self._camera_list(), camera_reason=self.camera_reason, camera_missing=self.camera_missing)
+                        camera_name=self.info.get("camera_name", ""), camera_list=self._camera_list(), camera_reason=self.camera_reason, camera_missing=self.camera_missing,
+                        profile=self._profile_tag(public=True), profiles_enabled=self.profiles is not None)
 
     def _calibration_dict(self):
         show = self.calib_active or (self.calib is not None and time.monotonic() < self.calib_show_until)
@@ -313,7 +432,8 @@ class Engine:
 
     def _result_dict(self, res, top, diagnostics, saved):
         nm = lambda c: dict(id=c, ar=self.names.get(c, (c, c))[0], en=self.names.get(c, (c, c))[1]) if c else None
-        return dict(success=res.success, stars=res.stars, points=res.points, challenge=res.challenge, target=nm(res.target),
+        practice = self.round.practice
+        return dict(success=res.success, stars=res.stars, points=0 if practice else res.points, practice=practice, challenge=res.challenge, target=nm(res.target),
                     predicted=nm(res.predicted), target_prob=round(res.target_prob, 4), target_rank=res.target_rank,
                     nearest_wrong=nm(res.nearest_wrong), nearest_wrong_prob=round(res.nearest_wrong_prob, 4),
                     top3=[dict(**nm(c), prob=round(p, 4)) for c, p in (top or [])[:3]],
@@ -407,6 +527,7 @@ class Engine:
         np.savez_compressed(f, **raw, target=np.array(word.id), result=np.array(json.dumps(result_dict, ensure_ascii=False)),
                             diagnostics=np.array(json.dumps(diagnostics)), ready_at_start=np.array(json.dumps(att["ready_at_start"])),
                             segment=np.array([diagnostics["segment_start"], diagnostics["segment_end"]]),
+                            profile=np.array(json.dumps(self._profile_tag(), ensure_ascii=False)), mode=np.array("practice" if self.round.practice else "play"),
                             settings=np.array(json.dumps(dict(source="game", input_flipped_before_mediapipe=self.flipped, raw_camera=self._raw_camera_text(),
                                                               frame_wh=list(self.wh), format="features_v2 (+timestamps)"))))
         return f.name
@@ -432,6 +553,7 @@ class Engine:
                 self._close_round()
             rd = self._result_dict(res, top, diag, None)
         rd["saved_as"] = self._save_attempt(word, frames, rd, diag, att)
+        self._log_attempt(word, rd)
         with self.lock:
             self.last_result = rd
             self.result_seq += 1
@@ -444,11 +566,12 @@ class Engine:
         diag.update(raise_level=round(level, 2))
         msg = f"يدك طلعت برا الصورة ({out_frac * 100:.0f}% من الإشارة): ما انحسبت المحاولة، ابعدي شوي أو خلّي إيديك ضمن الصورة"
         with self.lock:
-            rd = dict(invalid=True, message=msg, success=False, stars=0, points=0, challenge=word.challenge,
+            rd = dict(invalid=True, practice=self.round.practice, message=msg, success=False, stars=0, points=0, challenge=word.challenge,
                       target=dict(id=word.id, ar=word.ar, en=word.en), predicted=None, target_prob=0.0, target_rank=0, nearest_wrong=None,
                       nearest_wrong_prob=0.0, top3=[], sign_found=diag["sign_found"], segment_frames=diag["segment_frames"],
                       diagnostics=diag, saved_as=None, round=self.round.to_dict())
         rd["saved_as"] = self._save_attempt(word, frames, rd, diag, att)
+        self._log_attempt(word, rd)
         with self.lock:
             self.last_result = rd
             self.result_seq += 1
@@ -676,8 +799,8 @@ class Engine:
 
 # ----------------------------------------------------------------------------- web app
 def create_app(engine):
-    from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-    from fastapi.responses import FileResponse
+    from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+    from fastapi.responses import FileResponse, Response
     from fastapi.staticfiles import StaticFiles
 
     @contextlib.asynccontextmanager
@@ -745,6 +868,60 @@ def create_app(engine):
             raise HTTPException(status_code=404, detail="no such frame")
         return Response(content=frames[i], media_type="image/jpeg", headers={"Cache-Control": "private, max-age=600"})
 
+    # ---- player profiles (profiles.py): the page creates / edits / deletes / picks a player and reads his progress
+    def _guard(fn, *a):
+        from fastapi import HTTPException
+        try:
+            return fn(*a)
+        except prof.ProfileError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except RuntimeError as e:
+            raise HTTPException(status_code=409, detail=str(e))
+
+    async def _body(request):
+        from fastapi import HTTPException
+        try:
+            return await request.json()
+        except ValueError:
+            raise HTTPException(status_code=400, detail="بيانات غير صالحة")
+
+    @app.get("/api/profiles")
+    def profiles_list():
+        return engine.profiles_payload() if getattr(engine, "profiles", None) is not None else dict(enabled=False, active_id=None, profiles=[])
+
+    @app.post("/api/profiles")
+    async def profiles_create(request: Request):
+        return _guard(engine.create_profile, await _body(request))
+
+    @app.put("/api/profiles/{pid}")
+    async def profiles_update(pid: str, request: Request):
+        return _guard(engine.update_profile, pid, await _body(request))
+
+    @app.delete("/api/profiles/{pid}")
+    def profiles_delete(pid: str):
+        _guard(engine.delete_profile, pid)
+        return dict(ok=True)
+
+    @app.post("/api/profiles/{pid}/select")
+    def profiles_select(pid: str):
+        _guard(engine.select_profile, pid)
+        return dict(ok=True)
+
+    @app.get("/api/profiles/{pid}/stats")
+    def profiles_stats(pid: str):
+        return _guard(engine.profile_stats, pid)
+
+    @app.get("/api/profiles/{pid}/export.csv")
+    def profiles_csv(pid: str):
+        text = _guard(engine.profile_csv, pid)
+        return Response(content=text.encode("utf-8"), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="ishartee_{pid}.csv"'})
+
+    @app.post("/api/profiles/{pid}/export")
+    def profiles_export(pid: str):
+        f = _guard(engine.export_csv_file, pid)
+        return dict(path=str(f), rows=max(0, len(f.read_text(encoding="utf-8").splitlines()) - 1))
+
     @app.websocket("/ws")
     async def ws(sock: WebSocket):
         await sock.accept()
@@ -797,12 +974,15 @@ def add_engine_args(a):
     a.add_argument("--stream-fps", type=float, default=None, help="pictures per second sent to the page (default 30)")
     a.add_argument("--no-auto-tune", action="store_true", help="do not touch the camera settings (autofocus / auto exposure) and do not brighten a dark picture")
     a.add_argument("--video", default=None, help="play a video file instead of the camera (tests)")
-    a.add_argument("--dominant-hand", choices=["left", "right"], default="left",
-                   help="right = flip the frame before MediaPipe (on top of the automatic camera calibration, which already decides the flip for a camera)")
+    a.add_argument("--dominant-hand", choices=["left", "right"], default=None,
+                   help="the player's dominant hand; right = flip the frame before MediaPipe (on top of the automatic camera calibration, which already decides the "
+                        "flip for a camera). Default: the hand in the profile of the player (left without a profile). Given here, it wins for this run")
+    a.add_argument("--profiles", default=None, help="player profiles file (default game_data/profiles.json)")
+    a.add_argument("--no-profiles", action="store_true", help="one anonymous player (--progress), no registration screen (tests)")
     a.add_argument("--preview", choices=["mirror", "normal"], default=None,
                    help="the picture the player sees: mirror (default, like a mirror) or normal (not mirrored). Display only. The button in the page changes it "
                         "and the choice is remembered (game_data/settings.json); this option wins for this run")
-    a.add_argument("--progress", default=None, help="progress file (default game_data/progress.json)")
+    a.add_argument("--progress", default=None, help="progress file, only with --no-profiles (default game_data/progress.json); with profiles every player has his own")
     a.add_argument("--attempts", default=str(DEFAULT_ATTEMPTS), help="folder where every attempt is saved (default game_attempts/)")
     a.add_argument("--port", type=int, default=8765)
     return a
@@ -812,7 +992,8 @@ def make_engine(args):
     cam = int(args.camera) if args.camera is not None and str(args.camera).strip().isdigit() else args.camera
     return Engine(args.checkpoint, camera=cam, video=args.video, dominant_hand=args.dominant_hand, progress_path=args.progress,
                   attempts_dir=args.attempts, resolution=args.resolution, preview_width=args.preview_width, jpeg_quality=args.jpeg_quality,
-                  stream_fps=args.stream_fps, auto_tune=False if args.no_auto_tune else None, preview=args.preview)
+                  stream_fps=args.stream_fps, auto_tune=False if args.no_auto_tune else None, preview=args.preview,
+                  profiles=None if args.no_profiles else prof.ProfileStore(args.profiles))
 
 
 if __name__ == "__main__":
