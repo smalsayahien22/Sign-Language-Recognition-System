@@ -200,6 +200,13 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 .calib-buttons { display: flex; gap: 12px; justify-content: center; }
 .preview-toggle { position: absolute; top: 10px; left: 10px; z-index: 5; height: 38px; padding: 0 14px; border-radius: 12px; font-size: 15px; font-weight: 700; background: rgba(42,26,110,.92); color: #fff; box-shadow: 0 3px 0 #160C45; }
 
+.cam-list { flex: 1 1 100%; display: flex; flex-direction: column; gap: 8px; }
+.cam-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px 14px; border-radius: 14px; font-size: 17px; font-weight: 700; text-align: start; background: var(--bg); color: #fff; box-shadow: 0 4px 0 #160C45; }
+.cam-item.on { background: var(--yellow); color: var(--bg); box-shadow: 0 4px 0 var(--yellow-d); }
+.cam-item .badge { font-size: 13px; font-weight: 700; padding: 2px 10px; border-radius: 999px; background: var(--panel); color: var(--muted); margin-inline-start: auto; }
+.cam-item.on .badge { background: rgba(42,26,110,.15); color: var(--bg); }
+.calib-camname { font-size: 16px; color: var(--muted); }
+
 /* ---------- motion ---------- */
 @keyframes wave { 0%,100% { transform: rotate(0) } 25% { transform: rotate(-18deg) } 75% { transform: rotate(14deg) } }
 @keyframes bob { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-10px) } }

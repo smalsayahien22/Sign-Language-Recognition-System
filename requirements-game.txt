@@ -9,3 +9,4 @@ fastapi==0.166.0
 uvicorn==0.56.0
 websockets==17.4
 pywebview==6.2.1
+cv2-enumerate-cameras==1.4.0   # أسماء الكاميرات الموصولة (اختيار الكاميرا بالاسم)

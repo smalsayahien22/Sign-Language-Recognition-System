@@ -1,10 +1,11 @@
 """Local settings of the game (game_data/settings.json, not in git): the preview mode and the calibration of every camera.
 
     {"preview": "mirror" | "normal",
+     "camera_name": "UGREEN Camera",                       the camera the player chose, BY NAME (the index changes when it is unplugged)
      "cameras": {"<camera key>": {"raw_mirrored": true|false|null, "flip_input": bool, "skipped": bool, "dataset_view": "...", "at": "2026-..."}}}
 
-The camera key (camera_key()) = index + the names of the cameras plugged in + the picture size, so a NEW webcam gives a new key and the game
-asks for the calibration again. The preview mode is only about the picture the player sees; it never changes the frame the model gets.
+The camera key (camera_key()) = the camera NAME + the picture size (not the index), so another camera gives another key and the game asks for
+its calibration, and the same camera keeps its calibration when its index changes. The preview mode is only about the picture the player sees; it never changes the frame the model gets.
 """
 import json
 import os
@@ -17,20 +18,22 @@ DEFAULT_SETTINGS = ROOT / "game_data" / "settings.json"
 PREVIEW_MODES = ("mirror", "normal")
 
 
-def camera_key(index, size, names=""):
-    """Stable identity of a camera setup: index, the plugged-in camera names (Windows), and the picture size."""
-    return f"{int(index)}|{names or '-'}|{int(size[0])}x{int(size[1])}"
+def camera_key(name, size):
+    """Stable identity of a camera setup: its name and the picture size (never the index)."""
+    return f"{name or '-'}|{int(size[0])}x{int(size[1])}"
 
 
 class SettingsStore:
     def __init__(self, path=None):
         self.path = Path(path or DEFAULT_SETTINGS)
-        self.data = dict(preview="mirror", cameras={})
+        self.data = dict(preview="mirror", camera_name=None, cameras={})
         if self.path.exists():
             try:
                 d = json.loads(self.path.read_text(encoding="utf-8"))
                 if d.get("preview") in PREVIEW_MODES:
                     self.data["preview"] = d["preview"]
+                if isinstance(d.get("camera_name"), str) and d["camera_name"]:
+                    self.data["camera_name"] = d["camera_name"]
                 if isinstance(d.get("cameras"), dict):
                     self.data["cameras"] = d["cameras"]
             except (OSError, ValueError):
@@ -44,6 +47,14 @@ class SettingsStore:
         if mode not in PREVIEW_MODES:
             raise ValueError(f"preview must be one of {PREVIEW_MODES}")
         self.data["preview"] = mode
+        self.save()
+
+    @property
+    def camera_name(self):
+        return self.data["camera_name"]
+
+    def set_camera_name(self, name):
+        self.data["camera_name"] = str(name) if name else None
         self.save()
 
     def camera(self, key):

@@ -149,7 +149,7 @@ function render(s) {
   lastState = s;
   const pts = s.total_points;
   $("home-points").textContent = pts; $("levels-points").textContent = pts;
-  $("diag").textContent = `الكاميرا: ${s.camera || "?"} · ${s.camera_fps} إطار/ث (معالجة ${s.proc_fps}) · سطوع ${s.luma}` + (s.gain > 1.05 ? ` (تصحيح ×${s.gain})` : "") + ` · الكاميرا الخام: ${rawCameraText(s.camera_profile)}` + (s.error ? ` · ${s.error}` : "");
+  $("diag").textContent = `الكاميرا: ${s.camera || "?"} · ${s.camera_fps} إطار/ث (معالجة ${s.proc_fps}) · سطوع ${s.luma}` + (s.gain > 1.05 ? ` (تصحيح ×${s.gain})` : "") + ` · ${s.camera_name || "?"} · الكاميرا الخام: ${rawCameraText(s.camera_profile)}` + (s.error ? ` · ${s.error}` : "");
   drawSettings(s);
   const r = s.round;
   if (!r) {
@@ -225,6 +225,7 @@ function drawSettings(s) {
   $("cal-status").textContent = `الكاميرا الخام: ${rawCameraText(p)}` + (p.input_flipped ? " · بنعكسها قبل المودل" : "");
   if (prev.refFlip !== undefined && prev.refFlip !== s.ref_flip && prev.word) loadReference(prev.word);    // the reference follows the preview
   prev.refFlip = s.ref_flip;
+  drawCameras(s);
   const c = s.calibration || {};
   const box = $("calib");
   if (c.show && box.hidden) { box.hidden = false; $("calib-cam").src = $("cam").src; if (!$("settings").hidden) $("settings").hidden = true; }
@@ -236,6 +237,29 @@ function drawSettings(s) {
     $("calib-skip").hidden = done; $("calib-ok").hidden = !done;
   }
 }
+const camBadge = (b) => (b === true ? "مدمجة" : b === false ? "خارجية" : "");
+const camReason = { cli: "اخترتها من الأمر --camera", saved: "اختيارك المحفوظ", external: "اختارتها اللعبة تلقائياً: كاميرا خارجية", first: "أول كاميرا موجودة" };
+function drawCameras(s) {
+  const list = s.camera_list || [], key = JSON.stringify(list);
+  if (prev.camKey !== key) {                                     // draw again only when the list changes
+    prev.camKey = key;
+    const box = $("cam-list");
+    box.innerHTML = "";
+    for (const c of list) {
+      const b = document.createElement("button");
+      b.className = "cam-item btn3d" + (c.active ? " on" : "");
+      const n = document.createElement("span"), g = document.createElement("span");      // textContent: a camera name is never HTML
+      n.textContent = (c.active ? "✓ " : "") + c.name; g.className = "badge"; g.textContent = camBadge(c.builtin);
+      b.append(n, g);
+      b.onclick = () => { if (!c.active) send({ cmd: "select_camera", name: c.name }); };
+      box.appendChild(b);
+    }
+    if (!list.length) box.textContent = "ما انلقت كاميرات";
+  }
+  $("cam-note").textContent = (s.camera_reason ? (camReason[s.camera_reason] || "") : "") + (s.camera_missing ? ` · الكاميرا المحفوظة "${s.camera_missing}" مش موصولة` : "") + (list.length > 1 ? " · بتبدّل الكاميرا وبتطلب معايرة جديدة لو أول مرة." : "");
+  $("calib-camname").textContent = s.camera_name ? `الكاميرا: ${s.camera_name} (${s.camera || ""})` : "";
+}
+$("cam-refresh").onclick = () => send({ cmd: "refresh_cameras" });
 $("preview-toggle").onclick = () => send({ cmd: "set_preview", mode: lastState && lastState.preview === "normal" ? "mirror" : "normal" });
 $("pv-mirror").onclick = () => send({ cmd: "set_preview", mode: "mirror" });
 $("pv-normal").onclick = () => send({ cmd: "set_preview", mode: "normal" });
@@ -327,6 +351,7 @@ function fillDiagnostics(res) {
     row("اليد برا الصورة (من فريمات الإشارة)", `${g.hands_out_pct}%`) +
     row("sign_found (اكتُشفت إشارة)", g.sign_found ? "نعم" : "لا (استُخدم التسجيل كله)") +
     row("مستوى اليد المرفوعة", g.raise_level) +
+    row("الكاميرا المستخدمة", `${g.camera_name || "؟"} · ${g.camera_size || "؟"}`) +
     row("الكاميرا الخام", (g.raw_camera === "mirrored" ? "معكوسة" : g.raw_camera === "normal" ? "طبيعية" : "غير معايَرة") + (g.input_flipped ? " (انعكست قبل MediaPipe)" : " (بدون عكس)")) +
     row("الاتجاه المستخدم", orientationText(g)) +
     row("المدة (فريمات الإشارة → الهدف)", g.duration_normalize ? `${g.segment_frames} → ${g.warped_to || "—"}` : `بدون توحيد (${g.segment_frames})`) +

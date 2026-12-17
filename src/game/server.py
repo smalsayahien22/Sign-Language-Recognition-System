@@ -37,7 +37,7 @@ import numpy as np  # noqa: E402
 import live_demo as ld  # noqa: E402
 import prepare_data as pp  # noqa: E402
 import sign_logic as sl  # noqa: E402
-from game import calibration as cal, camera_quality as cq, logic, readiness, variants  # noqa: E402
+from game import calibration as cal, camera_quality as cq, cameras as cams, logic, readiness, variants  # noqa: E402
 from game import settings as gset  # noqa: E402
 
 ROOT = HERE.parent.parent
@@ -50,9 +50,10 @@ TOP_K = 10
 class Engine:
     preview, cli_flip, cal_flip, cam_key, cam_profile = "mirror", False, False, None, None     # defaults (also for an Engine built without __init__)
     calib, calib_active, calib_show_until, flipped = None, False, 0.0, False
+    camera_cli, cameras, camera_sel, camera_reason, camera_missing, _reopen = None, [], None, "", None, False
     calib_cfg = dict(dataset_view="mirrored", hold_seconds=2.0, auto_prompt=True)
 
-    def __init__(self, checkpoint=DEFAULT_CHECKPOINT, cfg=None, camera=0, video=None, dominant_hand="left",
+    def __init__(self, checkpoint=DEFAULT_CHECKPOINT, cfg=None, camera=None, video=None, dominant_hand="left",
                  progress_path=None, names_path=None, preview_width=None, attempts_dir=DEFAULT_ATTEMPTS, reference=None,
                  resolution=(1280, 720), jpeg_quality=None, stream_fps=None, auto_tune=None, preview=None, settings_path=None):
         self.cfg = cfg or logic.load_config()
@@ -65,7 +66,8 @@ class Engine:
         for k, v in (("preview_width", preview_width), ("jpeg_quality", jpeg_quality), ("stream_fps", stream_fps), ("auto_tune", auto_tune)):
             if v is not None:
                 self.qcfg[k] = v
-        self.camera, self.video = camera, video
+        self.camera_cli, self.video = camera, video                           # camera: None = automatic, int = index, str = (part of) a name
+        self.cameras, self.camera_sel, self.camera_reason, self.camera_missing, self._reopen = [], None, "", None, False
         self.settings = gset.SettingsStore(settings_path)
         self.preview = preview or self.settings.preview                      # what the player sees: "mirror" | "normal" (display only)
         self.cli_flip, self.cal_flip = dominant_hand == "right", False       # the frame is flipped before MediaPipe when exactly one of them is true
@@ -123,6 +125,10 @@ class Engine:
                     self.restart()
                 elif cmd == "abandon":
                     self.abandon()
+                elif cmd == "select_camera":
+                    self.select_camera(msg.get("name"))
+                elif cmd == "refresh_cameras":
+                    self.refresh_cameras()
                 elif cmd == "set_preview":
                     self.set_preview(msg.get("mode"))
                 elif cmd == "start_calibration":
@@ -134,6 +140,39 @@ class Engine:
             return None
         except (ValueError, RuntimeError) as e:
             return {"type": "error", "message": str(e)}
+
+    # ------------------------------------------------------------------ which camera
+    def refresh_cameras(self):
+        """Look at the cameras plugged in now (names, built in or external)."""
+        found = cams.enumerate_cameras_info()
+        with self.lock:
+            self.cameras = found
+        return found
+
+    def choose_camera(self):
+        """The camera to open now: --camera > the player's choice (by name) > an external camera > the first one (cameras.pick_camera)."""
+        found = self.refresh_cameras()
+        if not found and self.camera_cli is None:                                   # no names available (no enumeration library): index 0
+            sel, reason, missing = cams.CameraInfo(0, "camera 0"), "first", None
+        else:
+            sel, reason, missing = cams.pick_camera(found, self.camera_cli, self.settings.camera_name)
+        if sel is None:
+            raise RuntimeError("no camera found")
+        with self.lock:
+            self.camera_sel, self.camera_reason, self.camera_missing = sel, reason, missing
+        return sel
+
+    def select_camera(self, name):
+        """The player picked a camera in the settings: remembered by NAME, and the stream is reopened with it."""
+        if self._running():
+            raise RuntimeError("an attempt is running")
+        found = self.refresh_cameras()
+        c = next((c for c in found if c.name == name), None)
+        if c is None:
+            raise ValueError(f"camera {name!r} is not plugged in")
+        self.settings.set_camera_name(c.name)
+        self.camera_cli = None                                                       # the choice in the page wins over the command line
+        self._reopen = True
 
     # ------------------------------------------------------------------ preview mode and camera calibration
     def set_preview(self, mode):
@@ -243,11 +282,16 @@ class Engine:
                         camera_fps=round(self.info["camera_fps"], 1), camera=self.info["camera"], proc_fps=round(self.info["proc_fps"], 1),
                         luma=round(self.info["luma"], 1), gain=round(self.info["gain"], 2), tune=self.info["tune"],
                         hand_out=bool(self.hand_out_now and self.phase == "recording"), error=self.error,
-                        preview=self.preview, ref_flip=self.reference_flip(), calibration=self._calibration_dict(), camera_profile=self._profile_dict())
+                        preview=self.preview, ref_flip=self.reference_flip(), calibration=self._calibration_dict(), camera_profile=self._profile_dict(),
+                        camera_name=self.info.get("camera_name", ""), camera_list=self._camera_list(), camera_reason=self.camera_reason, camera_missing=self.camera_missing)
 
     def _calibration_dict(self):
         show = self.calib_active or (self.calib is not None and time.monotonic() < self.calib_show_until)
         return dict(show=bool(show), active=self.calib_active, **(self.calib.state.to_dict() if self.calib is not None else cal.CalibrationState().to_dict()))
+
+    def _camera_list(self):
+        cur = self.camera_sel.name if self.camera_sel else None
+        return [dict(c.to_dict(), active=(c.name == cur)) for c in self.cameras]
 
     def _profile_dict(self):
         p = self.cam_profile
@@ -347,7 +391,8 @@ class Engine:
                     fps=round(rec_fps, 1), camera_fps=round(self.info["camera_fps"], 1), hand_detection_left=round(det["left"], 1),
                     hand_detection_right=round(det["right"], 1), shoulders_visible_pct=round(sh, 1), shoulders_stayed_visible=sh >= 95.0,
                     hands_out_pct=round(out, 1), raise_level=None,
-                    raw_camera=self._raw_camera_text(), input_flipped=bool(self.flipped))
+                    raw_camera=self._raw_camera_text(), input_flipped=bool(self.flipped),
+                    camera_name=self.info.get("camera_name", ""), camera_size=self.info.get("camera", ""))
 
     def _raw_camera_text(self):
         p = self.cam_profile
@@ -540,10 +585,10 @@ class Engine:
         """The saved calibration of this camera, or (new camera) the calibration prompt. Not for a video file."""
         if self.video:
             return
-        names = cq.camera_names()
-        self.cam_key = gset.camera_key(self.camera, self.wh, names)
+        self.cam_key = gset.camera_key(self.info.get("camera_name"), self.wh)        # the calibration belongs to THIS camera (by name)
         prof = self.settings.camera(self.cam_key)
         with self.lock:
+            self.calib_active = False                                              # a switch of camera cancels a running calibration
             self.cam_profile = prof
             self.cal_flip = bool(prof and prof.get("flip_input"))
             self._apply_flip()
@@ -563,13 +608,16 @@ class Engine:
             cap = cv2.VideoCapture(self.video)
             self.info["camera"] = f"video {Path(self.video).name}"
         else:
-            cap, cam = ld.open_camera(self.camera, self.resolution)
+            sel = self.choose_camera()
+            cap, cam = ld.open_camera(sel.index, self.resolution, backend=sel.backend)
             if cap is not None:
                 self.info["camera"] = f"{cam['actual'][0]}x{cam['actual'][1]}"
-                print(ld.describe_camera(cam), flush=True)
+                self.info["camera_name"] = sel.name
+                print(f"camera '{sel.name}' (index {sel.index}, {self.camera_reason}):", ld.describe_camera(cam), flush=True)
         if cap is None or not cap.isOpened():
             raise RuntimeError("cannot open the camera" if not self.video else f"cannot open {self.video}")
         self.wh = (int(cap.get(3)), int(cap.get(4)))
+        self._reopen = False
         self._open_camera_profile()
         det, det_flip = ld.Detector(), None
         self.checker.reset()
@@ -581,7 +629,7 @@ class Engine:
         meter, luma_ema = sl.FpsMeter(30), None
         try:
             for ts, raw in self._frames(cap):
-                if not self._wanted() or self._stop:
+                if not self._wanted() or self._stop or self._reopen:
                     break
                 if raw is None:
                     continue
@@ -708,7 +756,9 @@ def create_app(engine):
 
 def add_engine_args(a):
     a.add_argument("--checkpoint", default=str(DEFAULT_CHECKPOINT), help="the final model (best.pt)")
-    a.add_argument("--camera", type=int, default=0)
+    a.add_argument("--camera", default=None,
+                   help="which camera: a number (index) or a name / part of a name, e.g. --camera UGREEN. Default: the camera chosen in the settings, else an "
+                        "external camera if one is plugged in, else the first. Wins for this run.")
     a.add_argument("--resolution", default="1280x720", type=lambda v: tuple(int(x) for x in v.lower().split("x")),
                    help="camera resolution to ask for (default 1280x720; if the camera does not give it, the highest 16:9 one it gives)")
     a.add_argument("--preview-width", type=int, default=None, help="width of the picture shown in the game (default from game_config.json, 960)")
@@ -728,7 +778,8 @@ def add_engine_args(a):
 
 
 def make_engine(args):
-    return Engine(args.checkpoint, camera=args.camera, video=args.video, dominant_hand=args.dominant_hand, progress_path=args.progress,
+    cam = int(args.camera) if args.camera is not None and str(args.camera).strip().isdigit() else args.camera
+    return Engine(args.checkpoint, camera=cam, video=args.video, dominant_hand=args.dominant_hand, progress_path=args.progress,
                   attempts_dir=args.attempts, resolution=args.resolution, preview_width=args.preview_width, jpeg_quality=args.jpeg_quality,
                   stream_fps=args.stream_fps, auto_tune=False if args.no_auto_tune else None, preview=args.preview)
 

@@ -103,12 +103,12 @@ def test_settings_roundtrip_and_new_camera_gets_a_new_key(tmp_path):
     s = gset.SettingsStore(f)
     assert s.preview == "mirror" and s.camera("k") is None                           # defaults
     s.set_preview("normal")
-    k = gset.camera_key(0, (1280, 720), "Cam A")
+    k = gset.camera_key("Cam A", (1280, 720))
     s.set_camera(k, raw_mirrored=False, flip_input=True, skipped=False)
     s2 = gset.SettingsStore(f)
     assert s2.preview == "normal" and s2.camera(k)["flip_input"] is True and s2.camera(k)["raw_mirrored"] is False and "at" in s2.camera(k)
-    assert gset.camera_key(0, (1280, 720), "Cam B") != k and gset.camera_key(1, (1280, 720), "Cam A") != k and gset.camera_key(0, (640, 480), "Cam A") != k
-    assert s2.camera(gset.camera_key(0, (1280, 720), "Cam B")) is None               # a new webcam is unknown -> the calibration is asked again
+    assert gset.camera_key("Cam B", (1280, 720)) != k and gset.camera_key("Cam A", (640, 480)) != k
+    assert s2.camera(gset.camera_key("Cam B", (1280, 720))) is None                  # another camera is unknown -> the calibration is asked again
     s2.forget_camera(k)
     assert gset.SettingsStore(f).camera(k) is None
     with pytest.raises(ValueError):
@@ -150,7 +150,7 @@ def engine(tmp_path, cli_flip=False, preview="mirror", dataset_view="mirrored"):
     e = server.Engine.__new__(server.Engine)
     e.cfg, e.lock, e.phase, e.notice, e.video = logic.load_config(), threading.RLock(), "idle", None, None
     e.settings = gset.SettingsStore(tmp_path / "settings.json")
-    e.cli_flip, e.cal_flip, e.preview, e.cam_key, e.cam_profile = cli_flip, False, preview, "0|X|1280x720", None
+    e.cli_flip, e.cal_flip, e.preview, e.cam_key, e.cam_profile = cli_flip, False, preview, "X|1280x720", None
     e.flipped = cli_flip
     e.calib, e.calib_active, e.calib_show_until = None, False, 0.0
     e.calib_cfg = dict(dataset_view=dataset_view, hold_seconds=2.0, auto_prompt=True)
@@ -173,7 +173,7 @@ def test_finishing_the_calibration_stores_the_profile_and_sets_the_flip(tmp_path
     st, _ = feed(e.calib, pose("R"), 2.3)                                            # a normal camera
     e.finish_calibration()
     assert not e.calib_active and e.cam_profile["raw_mirrored"] is False and e.cam_profile["flip_input"] is True and e.flipped is True
-    assert e.settings.camera("0|X|1280x720")["flip_input"] is True and e._raw_camera_text() == "normal"
+    assert e.settings.camera("X|1280x720")["flip_input"] is True and e._raw_camera_text() == "normal"
     assert e._calibration_dict()["show"] is True and e._profile_dict()["calibrated"] is True and e._profile_dict()["input_flipped"] is True
     # driver-mirrored camera + the command line flip: the two flips cancel
     e2 = engine(tmp_path, cli_flip=True)
@@ -193,7 +193,7 @@ def test_skip_on_a_new_camera_is_remembered_but_a_skipped_recalibration_keeps_th
     e.start_calibration()
     e.handle({"cmd": "skip_calibration"})
     assert e.cam_profile["skipped"] is True and e.flipped is False and not e.calib_active
-    assert e.settings.camera("0|X|1280x720")["skipped"] is True                       # not asked again
+    assert e.settings.camera("X|1280x720")["skipped"] is True                       # not asked again
     e.cam_profile = dict(skipped=False, raw_mirrored=False, flip_input=True)
     e.cal_flip, e.flipped = True, True
     e.start_calibration()

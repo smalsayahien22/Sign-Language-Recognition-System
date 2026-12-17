@@ -18,6 +18,12 @@
   <div class="modal-card">
     <h2 id="settings-title">الإعدادات</h2>
     <div class="set-row">
+      <span class="set-label">الكاميرا</span>
+      <button id="cam-refresh" class="btn3d btn-ink small-btn">تحديث القائمة</button>
+      <div id="cam-list" class="cam-list"></div>
+      <span id="cam-note" class="set-note"></span>
+    </div>
+    <div class="set-row">
       <span class="set-label">عرض الكاميرا</span>
       <div class="seg">
         <button id="pv-mirror" class="btn3d seg-btn">مرآة</button>
@@ -39,6 +45,7 @@
 <div id="calib" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="calib-title">
   <div class="modal-card calib-card">
     <h2 id="calib-title">معايرة الكاميرا</h2>
+    <div id="calib-camname" class="calib-camname"></div>
     <p class="calib-ask">ارفع <b>إيدك اليمين</b> فوق راسك لثانيتين</p>
     <div class="calib-cam"><img id="calib-cam" alt="الكاميرا"></div>
     <div class="calib-bar"><div id="calib-fill"></div></div>

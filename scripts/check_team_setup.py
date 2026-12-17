@@ -26,7 +26,8 @@ def main():
     v = sys.version_info
     report("Python version", v[:2] in ((3, 10), (3, 11), (3, 12)), f"{v.major}.{v.minor}.{v.micro}; tested: 3.11")
     for mod, pip in (("numpy", "numpy"), ("cv2", "opencv-python"), ("mediapipe", "mediapipe"), ("torch", "torch"), ("PIL", "pillow"),
-                     ("fastapi", "fastapi"), ("uvicorn", "uvicorn"), ("websockets", "websockets"), ("webview", "pywebview")):
+                     ("fastapi", "fastapi"), ("uvicorn", "uvicorn"), ("websockets", "websockets"), ("webview", "pywebview"),
+                     ("cv2_enumerate_cameras", "cv2-enumerate-cameras")):
         try:
             m = importlib.import_module(mod)
             report(f"package {pip}", True, getattr(m, "__version__", ""))
@@ -49,14 +50,17 @@ def main():
     if not a.no_camera:
         try:
             import live_demo as ld
-            cap, info = ld.open_camera(0, (1280, 720), tries=2)
-            ok = cap is not None
-            if ok:
+            from game import cameras as cams
+            found = cams.enumerate_cameras_info()
+            print("cameras found: " + (", ".join(f"[{c.index}] {c.name}" + (" (built in)" if c.builtin else " (external)" if c.builtin is False else "") for c in found) or "none listed"))
+            sel, reason, _ = cams.pick_camera(found) if found else (cams.CameraInfo(0, "camera 0"), "first", None)
+            cap, info = ld.open_camera(sel.index, (1280, 720), tries=2, backend=sel.backend)
+            if cap is not None:
                 good = cap.read()[0]
                 cap.release()
-                report("camera 0 gives pictures", good, f"{info['actual'][0]}x{info['actual'][1]}")
+                report(f"the game would use: {sel.name} ({reason})", good, f"{info['actual'][0]}x{info['actual'][1]}")
             else:
-                report("camera 0 opens", False, "close other programs that use the camera (Zoom, Teams...), or try --camera 1")
+                report(f"camera {sel.name} opens", False, "close other programs that use the camera (Zoom, Teams...), or choose another with  run_game.bat --camera <name>")
         except Exception as e:
             report("camera", False, f"{type(e).__name__}: {e}")
     print("\nEverything is ready: run run_game.bat" if not problems else f"\n{len(problems)} problem(s): see TEAM_SETUP.md section 'Problems'")

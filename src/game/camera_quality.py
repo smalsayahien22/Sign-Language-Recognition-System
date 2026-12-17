@@ -67,24 +67,3 @@ class CameraTuner:
             return bgr
         return cv2.LUT(bgr, self._lut(self.gain))
 
-
-_NAMES = {}
-
-
-def camera_names(timeout=8.0):
-    """Names of the cameras plugged in (Windows: PnP devices of the Camera / Image class), '' when unknown. Cached. Used to tell a NEW webcam
-    from the old one (src/game/settings.py camera_key), not to select a camera."""
-    if "v" in _NAMES:
-        return _NAMES["v"]
-    names = ""
-    try:
-        import subprocess
-        out = subprocess.run(["powershell", "-NoProfile", "-Command",
-                              "Get-PnpDevice -PresentOnly -Class Camera,Image -ErrorAction SilentlyContinue | Sort-Object FriendlyName | "
-                              "ForEach-Object { $_.FriendlyName }"], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                             timeout=timeout, stdin=subprocess.DEVNULL).stdout
-        names = ";".join(x.strip() for x in out.splitlines() if x.strip())
-    except Exception:
-        names = ""
-    _NAMES["v"] = names
-    return names

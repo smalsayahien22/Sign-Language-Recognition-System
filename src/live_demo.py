@@ -112,16 +112,17 @@ def _fourcc(cap):
     return t if t.isalnum() else "unknown codec"
 
 
-def open_camera(index=0, size=(1280, 720), tries=10):
+def open_camera(index=0, size=(1280, 720), tries=10, backend=0):
     """Open the camera at `size` (default 1280x720; MJPG first, because most webcams only give 30 fps at HD with MJPG).
     If the camera does not give that size, the HIGHEST 16:9 resolution it does give is used. Returns (cap, info) with
     info = dict(requested, actual, fourcc, driver_fps); cap is None when the camera cannot be opened."""
-    cap = cv2.VideoCapture(index)
+    opener = (lambda: cv2.VideoCapture(index, backend)) if backend else (lambda: cv2.VideoCapture(index))      # backend: the one the index belongs to
+    cap = opener()
     for _ in range(tries):                       # the driver needs a moment to release the camera between uses
         if cap.isOpened():
             break
         time.sleep(0.5)
-        cap = cv2.VideoCapture(index)
+        cap = opener()
     if not cap.isOpened():
         return None, None
 
