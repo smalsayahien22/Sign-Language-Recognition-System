@@ -8,9 +8,10 @@ let backTo = "levels", profilesData = null, learnWorld = null, learnWord = null;
 const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const ICON_STAR = '<path d="M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z"/>';
-const HEART = '<path d="M12 21s-7.5-4.6-9.5-9.3C1 7.9 3.4 4.5 7 4.5c2 0 3.6 1.1 5 3 1.4-1.9 3-3 5-3 3.6 0 6 3.4 4.5 7.2C19.5 16.4 12 21 12 21z" fill="#FF4D5E"/>';
-const heartBroken = (c) => `<path d="M11 7l-1.4 3.4 2.4 1.6-1.5 4L11.6 20C8.6 18 3.8 14.6 2.5 11.7 1 7.9 3.4 4.5 7 4.5c1.6 0 2.9.8 4 2.5z" fill="${c}"/><path d="M13.2 7.2C14.3 5.4 15.5 4.5 17 4.5c3.6 0 6 3.4 4.5 7.2-1.2 2.9-5.6 6.1-8.6 8.1l1.3-4.3-2.4-1.7z" fill="${c}"/>`;
-const star = (size, color, extra = "") => `<svg ${extra} width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><g fill="${color}">${ICON_STAR}</g></svg>`;
+const HEART = '<path class="h-full" d="M12 21s-7.5-4.6-9.5-9.3C1 7.9 3.4 4.5 7 4.5c2 0 3.6 1.1 5 3 1.4-1.9 3-3 5-3 3.6 0 6 3.4 4.5 7.2C19.5 16.4 12 21 12 21z"/>';
+const heartBroken = (cls) => `<path class="${cls}" d="M11 7l-1.4 3.4 2.4 1.6-1.5 4L11.6 20C8.6 18 3.8 14.6 2.5 11.7 1 7.9 3.4 4.5 7 4.5c1.6 0 2.9.8 4 2.5z"/><path class="${cls}" d="M13.2 7.2C14.3 5.4 15.5 4.5 17 4.5c3.6 0 6 3.4 4.5 7.2-1.2 2.9-5.6 6.1-8.6 8.1l1.3-4.3-2.4-1.7z"/>`;
+const LOCK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-label="مقفول"><path d="M7 10V7a5 5 0 0 1 10 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V7a3 3 0 0 0-6 0z"/></svg>';
+const star = (size, on, extra = "") => `<svg ${extra} class="${on ? "st-on" : "st-off"}" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><g>${ICON_STAR}</g></svg>`;
 
 // ------------------------------------------------------------------ sounds (short local files, mute button)
 const SOUND_FILES = { tick: "tick", start: "start", stop: "stop", success: "success", heart: "heart_break", level: "level_complete" };
@@ -69,7 +70,8 @@ function drawLevels() {
     const b = document.createElement("button");
     const done = w.completion >= 0.999;
     b.className = "wchip btn3d" + (w.id === selWorld ? " sel" : done ? " done" : "") + (w.unlocked ? "" : " locked");
-    b.textContent = `${worldNumber(w)}. ${w.name_ar}` + (done ? " ✓" : w.unlocked ? "" : " 🔒");
+    b.textContent = `${worldNumber(w)}. ${w.name_ar}` + (done ? " ✓" : "");
+    if (!done && !w.unlocked) b.insertAdjacentHTML("beforeend", LOCK);                          // a lock drawn in the text colour (an emoji would bring its own colours)
     b.onclick = () => { selWorld = w.id; drawLevels(); };
     chips.appendChild(b);
   });
@@ -96,12 +98,12 @@ function drawLevels() {
       nd.className = "node" + (isDone ? " done" : isCur ? " cur" : "");
       nd.disabled = !w.unlocked;
       nd.setAttribute("aria-label", x.ar + (isDone ? "، مكتملة" : isCur ? "، الكلمة الحالية" : ""));
-      const icon = isDone ? '<path d="M9.5 16.2 5.3 12l-1.4 1.4 5.6 5.6L20.1 8.4 18.7 7z" fill="#fff"/>'
-        : isCur ? '<path d="M17 5v14L6 12z" fill="#2A1A6E"/>'
-        : '<path d="M7 10V7a5 5 0 0 1 10 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V7a3 3 0 0 0-6 0z" fill="#A99BE6"/>';
+      const icon = isDone ? '<path d="M9.5 16.2 5.3 12l-1.4 1.4 5.6 5.6L20.1 8.4 18.7 7z"/>'
+        : isCur ? '<path d="M17 5v14L6 12z"/>'
+        : '<path d="M7 10V7a5 5 0 0 1 10 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V7a3 3 0 0 0-6 0z"/>';
       nd.innerHTML = (isCur && w.unlocked ? '<span class="start-bubble">ابدأ!</span>' : "") +
-        (x.challenge ? '<svg class="flame-s" width="22" height="22" viewBox="0 0 24 24" aria-label="تحدّي"><path fill="#FF8A3D" d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-8z"/></svg>' : "") +
-        `<span class="circ"><svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true">${icon}</svg></span><span class="wlabel">${x.ar}</span>` +
+        (x.challenge ? '<svg class="flame-s" width="22" height="22" viewBox="0 0 24 24" aria-label="تحدّي"><path class="flame-i" d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-8z"/></svg>' : "") +
+        `<span class="circ"><svg width="34" height="34" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${icon}</svg></span><span class="wlabel">${x.ar}</span>` +
         `<span class="nstars">${isDone ? "★".repeat(x.best_stars) + "☆".repeat(3 - x.best_stars) : ""}</span>`;
       nd.onclick = () => startWorld(w);
       row.appendChild(nd);
@@ -172,7 +174,7 @@ function drawHearts(r) {
   let h = "";
   for (let i = 0; i < r.max_hearts; i++) {
     const full = i < r.hearts;
-    h += `<svg ${!full && broke && i === r.hearts && !reduced ? 'class="shake"' : ""} width="30" height="30" viewBox="0 0 24 24" aria-hidden="true">${full ? HEART : heartBroken("#5B47B8")}</svg>`;
+    h += `<svg ${!full && broke && i === r.hearts && !reduced ? 'class="soft-drop"' : ""} width="30" height="30" viewBox="0 0 24 24" aria-hidden="true">${full ? HEART : heartBroken("h-lost")}</svg>`;
   }
   $("hearts").innerHTML = h;
   $("hearts").setAttribute("aria-label", `باقي ${r.hearts} قلوب من ${r.max_hearts}`);
@@ -246,8 +248,8 @@ function render(s) {
   const ov = $("overlay");
   if (s.phase === "countdown") {
     const n = Math.max(1, Math.ceil(s.time_left));
-    ov.hidden = false; ov.innerHTML = `<span class="cd">${n}</span>`;
-    if (prev.count !== n) { play("tick"); prev.count = n; }
+    ov.hidden = false;
+    if (prev.count !== n) { ov.innerHTML = `<span class="cd">${n}</span>`; play("tick"); prev.count = n; }
   } else if (s.phase === "recording" && prev.phase !== "recording") {
     ov.hidden = false; ov.innerHTML = '<span class="cd go">ابدأ!</span>'; ov.dataset.k = "go"; play("start");
     setTimeout(() => { if (ov.dataset.k === "go") ov.hidden = true; }, 900);
@@ -319,14 +321,14 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("setting
 // ------------------------------------------------------------------ result of one attempt: banner + confetti + sounds
 function confetti() {
   if (reduced) return;
-  const colors = ["#FFC93C", "#FF4D5E", "#2BB673", "#7CF2D0", "#FFFFFF"], box = $("confetti");
+  const css = getComputedStyle(document.documentElement), colors = ["--accent", "--primary", "--success", "--line"].map((v) => css.getPropertyValue(v).trim()), box = $("confetti");
   box.innerHTML = "";
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 8; i++) {
     const s = document.createElement("span");
-    s.style.left = (5 + i * 6.7) + "%"; s.style.background = colors[i % 5]; s.style.animationDelay = (i % 5) * 0.12 + "s";
+    s.style.left = (8 + i * 12) + "%"; s.style.background = colors[i % 4]; s.style.animationDelay = (i % 4) * 0.1 + "s";
     box.appendChild(s);
   }
-  setTimeout(() => { box.innerHTML = ""; }, 2200);
+  setTimeout(() => { box.innerHTML = ""; }, 1800);
 }
 function showResult(res) {
   lastRes = res;
@@ -334,26 +336,26 @@ function showResult(res) {
   b.hidden = false;
   if (res.invalid) {            // a hand left the picture: not evaluated, no heart lost
     b.className = "banner warn";
-    b.innerHTML = `<svg width="46" height="46" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 1.5 21h21z" fill="#FF8A3D"/><path d="M12 10v5M12 17.5v1" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+    b.innerHTML = `<svg width="42" height="42" viewBox="0 0 24 24" aria-hidden="true"><path class="ic-warn" d="M12 3 1.5 21h21z"/><path class="ic-warn-mark" d="M12 10v5M12 17.5v1"/></svg>
       <div><span class="bt">${res.message}</span><span class="bs">ما انخسر قلب. حاول مرة ثانية.</span></div>`;
   } else if (res.practice) {      // free practice: no stars, no points, no heart
     const ok = res.success;
     b.className = "banner " + (ok ? "ok" : "warn");
     const near = !ok && res.nearest_wrong ? `حركتك كانت أقرب لإشارة "${esc(res.nearest_wrong.ar)}". شوف المرجع وجرّب كمان.` : "شوف المرجع وجرّب كمان.";
-    b.innerHTML = ok ? `<svg width="46" height="46" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#FFFFFF"/><path d="M7 12.5l3.2 3.2L17.5 8.5" fill="none" stroke="#1A7A4B" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    b.innerHTML = ok ? `<svg width="42" height="42" viewBox="0 0 24 24" aria-hidden="true"><circle class="ic-ok" cx="12" cy="12" r="11"/><path class="ic-ok-mark" d="M7 12.5l3.2 3.2L17.5 8.5"/></svg>
       <div><span class="bt">برافو! إشارة صحيحة</span><span class="bs">تدريب حر: بدون نقاط</span></div>`
-      : `<svg width="46" height="46" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#FFC93C"/><path d="M12 7v6M12 16v1" stroke="#2A1A6E" stroke-width="2.6" stroke-linecap="round"/></svg>
+      : `<svg width="42" height="42" viewBox="0 0 24 24" aria-hidden="true"><circle class="ic-warn" cx="12" cy="12" r="11"/><path class="ic-warn-mark" d="M12 7v6M12 16v1"/></svg>
       <div><span class="bt">لسا مش تماماً</span><span class="bs">${near} (بدون قلوب)</span></div>`;
     if (ok) { confetti(); play("success"); }
   } else if (res.success) {
     b.className = "banner ok";
-    b.innerHTML = `<svg width="46" height="46" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#FFFFFF"/><path d="M7 12.5l3.2 3.2L17.5 8.5" fill="none" stroke="#1A7A4B" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    b.innerHTML = `<svg width="42" height="42" viewBox="0 0 24 24" aria-hidden="true"><circle class="ic-ok" cx="12" cy="12" r="11"/><path class="ic-ok-mark" d="M7 12.5l3.2 3.2L17.5 8.5"/></svg>
       <div><span class="bt">برافو! إشارة صحيحة</span><span class="bs">${"★".repeat(res.stars)}${"☆".repeat(3 - res.stars)} – +${res.points} نقطة${res.challenge ? " (تحدّي ×2)" : ""}</span></div>`;
     confetti(); play("success");
   } else {
     const near = res.nearest_wrong ? `حركتك كانت أقرب لإشارة "${res.nearest_wrong.ar}". شوفها كمان مرة.` : "شوف الإشارة كمان مرة.";
     b.className = "banner bad";
-    b.innerHTML = `<svg class="shake" width="46" height="46" viewBox="0 0 24 24" aria-hidden="true">${heartBroken("#FF4D5E")}</svg>
+    b.innerHTML = `<svg class="soft-drop" width="42" height="42" viewBox="0 0 24 24" aria-hidden="true">${heartBroken("h-full")}</svg>
       <div><span class="bt">كراك! انكسر قلب</span><span class="bs">${near}${res.sign_found ? "" : " (ما انكشفت إشارة بوضوح: ارفع يدك وحرّكها)"}</span></div>`;
     play("heart");
   }
@@ -372,7 +374,7 @@ function drawResult(r) {
   const num = worldNumber(w);
   $("res-world").innerHTML = `<span>${won ? "خلّصت" : "انتهت القلوب بـ"}</span> ${num ? `<span class="wpill">العالم ${num}</span>` : ""} <span class="wname"></span>`;
   $("res-world").querySelector(".wname").textContent = w.name_ar;                       // textContent: a name is never HTML
-  $("res-stars").innerHTML = [0, 1, 2].map((i) => star(i === 1 ? 76 : 64, i < big ? "#FFC93C" : "#5B47B8", `style="animation-delay:${0.2 + 0.3 * i}s"`)).join("");
+  $("res-stars").innerHTML = [0, 1, 2].map((i) => star(i === 1 ? 72 : 60, i < big, `style="animation-delay:${0.1 + 0.15 * i}s"`)).join("");
   $("res-stars").setAttribute("aria-label", `${big} من 3 نجوم`);
   $("res-score").textContent = score;
   $("res-title").textContent = score >= 90 ? "ممتاز!" : score >= 60 ? "شغل عظيم!" : won ? "كملت، وبتتحسّن!" : "جرّب مرة ثانية، بتقدر!";

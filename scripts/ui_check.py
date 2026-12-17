@@ -358,6 +358,10 @@ SCREENS = {
     "learn": "loadProfiles().then(() => { tick(base({ round: null })); $('go-learn').click(); setTimeout(() => { $('learn-words').children[2].click(); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(8); drawRefButtons(); }, 500); }, 300); });",
     "practice": "loadProfiles().then(() => { backTo = 'learn'; tick(prac({ phase: 'result' })); showResult({ ...sample, practice: true, points: 0, round: prac({}).round }); tick(prac({ phase: 'result' })); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(8); drawRefButtons(); }, 500); });",
     "progress": "loadProfiles().then(() => { tick(base({ round: null })); $('go-progress').click(); });",
+    "settings": "tick(base({ round: null })); $('gear').click();",
+    "calibration": "tick(base({ round: null, calibration: { show: true, active: true, stage: 'holding', progress: 0.5, message: 'ممتاز، خلّيها فوق…' } }));",
+    "confirm": "loadProfiles().then(() => { tick(base({ round: null })); openWho(); document.querySelectorAll('.who-card')[1].querySelectorAll('.icon-btn')[1].click(); });",
+    "play_recording": "tick(base({ phase: 'recording', time_left: 3.0 }));",
     "result": "tick(base({ round: rnd({ status: 'won', progress: [10, 10], word: null, stars: Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['2' + i, 3 - (i % 3)])) }) }));",
 }
 
@@ -373,7 +377,8 @@ def run_edge(edge, args, out_file=None, timeout=120):
 def page(tests, mocks_html):
     html = (WEB / "index.html").read_text(encoding="utf-8")
     uri = WEB.as_uri() + "/"
-    html = html.replace('<link rel="stylesheet" href="/static/style.css">', "<style>" + (WEB / "style.css").read_text(encoding="utf-8").replace("/static/", uri) + "</style>")
+    css = "".join((WEB / n).read_text(encoding="utf-8").replace("/static/", uri) for n in ("theme.css", "style.css"))
+    html = html.replace('<link rel="stylesheet" href="/static/theme.css">\n', "").replace('<link rel="stylesheet" href="/static/style.css">', "<style>" + css + "</style>")
     js = (WEB / "app.js").read_text(encoding="utf-8").replace("/static/", uri)
     return html.replace('<script src="/static/app.js"></script>', mocks_html + "<script>" + js + "</script><script>" + tests + "</script>")
 
@@ -432,7 +437,7 @@ def main():
         "recording": o["recording"]["recHidden"] is False and o["recording"]["fill"].startswith("4") and o["recording"]["overlay"] == "ابدأ!",
         "hand out": o["handout"]["msg"] == "يدك برا الصورة!" and o["handout"]["boxClass"],
         "judging": o["evaluating"]["judge"] and o["evaluating"]["recHidden"],
-        "correct": "برافو" in o["correct"]["banner"] and "ok" in o["correct"]["cls"] and o["correct"]["confetti"] == 14 and o["correct"]["label"] == "الكلمة التالية" and o["correct"]["diagRows"] == 13 and "UGREEN Camera – 1280x720" in o["correct"]["diagText"] and "28.5" in o["correct"]["diagText"] and "معكوسة" in o["correct"]["diagText"],
+        "correct": "برافو" in o["correct"]["banner"] and "ok" in o["correct"]["cls"] and o["correct"]["confetti"] == 8 and o["correct"]["label"] == "الكلمة التالية" and o["correct"]["diagRows"] == 13 and "UGREEN Camera – 1280x720" in o["correct"]["diagText"] and "28.5" in o["correct"]["diagText"] and "معكوسة" in o["correct"]["diagText"],
         "diagnostics hidden by default, shown by Shift+D": o["correct"]["panelHidden"] and o["correct"]["diagLineHidden"] and o["dev"]["panelHidden"] is False and o["dev"]["diagLineHidden"] is False,
         "wrong": "انكسر قلب" in o["wrong"]["banner"] and "يشم" in o["wrong"]["banner"] and "bad" in o["wrong"]["cls"],
         "invalid": "برا الصورة" in o["invalid"]["banner"] and "warn" in o["invalid"]["cls"],

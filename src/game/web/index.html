@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>إشارتي</title>
+<link rel="stylesheet" href="/static/theme.css">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -19,7 +20,7 @@
     <h2 id="settings-title">الإعدادات</h2>
     <div class="set-row">
       <span class="set-label">الكاميرا</span>
-      <button id="cam-refresh" class="btn3d btn-ink small-btn">تحديث القائمة</button>
+      <button id="cam-refresh" class="btn3d btn-secondary small-btn">تحديث القائمة</button>
       <div id="cam-list" class="cam-list"></div>
       <span id="cam-note" class="set-note"></span>
     </div>
@@ -34,10 +35,10 @@
     <div class="set-row">
       <span class="set-label">معايرة الكاميرا</span>
       <span id="cal-status" class="set-status"></span>
-      <button id="recal" class="btn3d btn-yellow small-btn">أعد المعايرة</button>
+      <button id="recal" class="btn3d btn-secondary small-btn">أعد المعايرة</button>
       <span class="set-note">بتطلب منك ترفع إيدك اليمين فوق راسك لثانيتين.</span>
     </div>
-    <button id="settings-close" class="btn3d btn-ink small-btn close-btn">إغلاق</button>
+    <button id="settings-close" class="btn3d btn-primary small-btn close-btn">إغلاق</button>
   </div>
 </div>
 
@@ -47,8 +48,8 @@
     <h2 id="confirm-title">متأكد؟</h2>
     <p id="confirm-text" class="confirm-text"></p>
     <div class="calib-buttons">
-      <button id="confirm-no" class="btn3d btn-ink small-btn">لا، رجوع</button>
-      <button id="confirm-yes" class="btn3d btn-yellow small-btn">نعم، احذف</button>
+      <button id="confirm-no" class="btn3d btn-secondary small-btn">لا، رجوع</button>
+      <button id="confirm-yes" class="btn3d btn-danger small-btn">نعم، احذف</button>
     </div>
   </div>
 </div>
@@ -63,8 +64,8 @@
     <div class="calib-bar"><div id="calib-fill"></div></div>
     <div id="calib-msg" class="calib-msg">…</div>
     <div class="calib-buttons">
-      <button id="calib-skip" class="btn3d btn-ink small-btn">تخطّي</button>
-      <button id="calib-ok" class="btn3d btn-green small-btn" hidden>تمام</button>
+      <button id="calib-skip" class="btn3d btn-secondary small-btn">تخطّي</button>
+      <button id="calib-ok" class="btn3d btn-primary small-btn" hidden>تمام</button>
     </div>
   </div>
 </div>
@@ -72,7 +73,7 @@
 <!-- ======================= الرئيسية ======================= -->
 <div id="screen-home" class="screen">
   <header class="top">
-    <div class="brand"><span class="logo"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#2A1A6E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11V6a1.5 1.5 0 0 1 3 0v5"/><path d="M10 10V4.5a1.5 1.5 0 0 1 3 0V10"/><path d="M13 10V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M16 9.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-.5a6 6 0 0 1-5-2.7L4 14.5a1.6 1.6 0 0 1 2.6-1.9L8 14"/></svg></span><span class="brand-name">إشارتي</span></div>
+    <div class="brand"><span class="logo"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11V6a1.5 1.5 0 0 1 3 0v5"/><path d="M10 10V4.5a1.5 1.5 0 0 1 3 0V10"/><path d="M13 10V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M16 9.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-.5a6 6 0 0 1-5-2.7L4 14.5a1.6 1.6 0 0 1 2.6-1.9L8 14"/></svg></span><span class="brand-name">إشارتي</span></div>
     <div class="chips">
       <button id="who-chip" class="chip chip-btn" title="غيّر اللاعب" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg><b id="who-name"></b><span aria-hidden="true">▾</span></button>
       <span class="chip"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path class="i-star" d="M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z"/></svg><b id="home-points">0</b> نقطة</span>
@@ -82,30 +83,30 @@
   <main class="home-main">
     <section class="home-text">
       <span class="tag">لغة الإشارة العربية</span>
-      <h1>إيدك بتحكي،<br><span class="yellow">وإشارتي بتعلّمك</span></h1>
+      <h1>إيدك بتحكي،<br><span class="hl">وإشارتي بتعلّمك</span></h1>
       <p>شوف الإشارة، قلّدها قدّام الكاميرا، واكسب نجوم. 151 كلمة بانتظارك، من "السلام عليكم" لـ"شكراً".</p>
-      <div class="btn-row"><button id="go-levels" class="btn3d btn-yellow big-cta pulse"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z" fill="#2A1A6E"/></svg>العب</button></div>
+      <div class="btn-row"><button id="go-levels" class="btn3d btn-primary big-cta"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg>العب</button></div>
       <div class="btn-row sub-row">
-        <button id="go-learn" class="btn3d btn-white mid-cta">تعلّم الكلمات</button>
-        <button id="go-progress" class="btn3d btn-white mid-cta">تقدّمي</button>
+        <button id="go-learn" class="btn3d btn-secondary mid-cta">تعلّم الكلمات</button>
+        <button id="go-progress" class="btn3d btn-secondary mid-cta">تقدّمي</button>
       </div>
     </section>
     <section class="home-mascot">
-      <div class="bob mascot">
+      <div class="mascot">
         <div class="mascot-bg"></div>
         <svg viewBox="0 0 340 380" role="img" aria-label="شخصية إشارتي بتلوّح بإيدها">
-          <rect x="95" y="220" width="150" height="150" rx="60" fill="#FF4D5E"/>
-          <rect x="125" y="250" width="90" height="20" rx="10" fill="#FFFFFF" opacity=".25"/>
-          <circle cx="170" cy="150" r="78" fill="#FFD9B8"/>
-          <path d="M96 140c0-50 34-80 74-80s74 30 74 80c-20-22-44-32-74-32s-54 10-74 32z" fill="#2A1A6E"/>
-          <circle cx="142" cy="156" r="9" fill="#1E1B3A"/><circle cx="198" cy="156" r="9" fill="#1E1B3A"/>
-          <circle cx="145" cy="152" r="3" fill="#FFFFFF"/><circle cx="201" cy="152" r="3" fill="#FFFFFF"/>
-          <circle cx="126" cy="182" r="10" fill="#FF9AA5" opacity=".6"/><circle cx="214" cy="182" r="10" fill="#FF9AA5" opacity=".6"/>
-          <path d="M150 190q20 22 40 0" fill="none" stroke="#1E1B3A" stroke-width="5" stroke-linecap="round"/>
-          <path d="M104 250c-30 30-34 70-24 100" fill="none" stroke="#FFD9B8" stroke-width="24" stroke-linecap="round"/>
-          <g class="wave"><path d="M236 250c30-20 44-60 40-100" fill="none" stroke="#FFD9B8" stroke-width="24" stroke-linecap="round"/>
-          <circle cx="276" cy="134" r="24" fill="#FFD9B8"/>
-          <path d="M262 116v-22M274 112v-26M286 114v-22M296 124l10-14" stroke="#FFD9B8" stroke-width="10" stroke-linecap="round"/></g>
+          <rect class="m-shirt" x="95" y="220" width="150" height="150" rx="60"/>
+          <rect class="m-shine" x="125" y="250" width="90" height="20" rx="10"/>
+          <circle class="m-skin" cx="170" cy="150" r="78"/>
+          <path class="m-hair" d="M96 140c0-50 34-80 74-80s74 30 74 80c-20-22-44-32-74-32s-54 10-74 32z"/>
+          <circle class="m-eye" cx="142" cy="156" r="9"/><circle class="m-eye" cx="198" cy="156" r="9"/>
+          <circle class="m-glint" cx="145" cy="152" r="3"/><circle class="m-glint" cx="201" cy="152" r="3"/>
+          <circle class="m-cheek" cx="126" cy="182" r="10"/><circle class="m-cheek" cx="214" cy="182" r="10"/>
+          <path class="m-line" d="M150 190q20 22 40 0"/>
+          <path class="m-arm" d="M104 250c-30 30-34 70-24 100"/>
+          <g><path class="m-arm" d="M236 250c30-20 44-60 40-100"/>
+          <circle class="m-skin" cx="276" cy="134" r="24"/>
+          <path class="m-fingers" d="M262 116v-22M274 112v-26M286 114v-22M296 124l10-14"/></g>
         </svg>
         <div class="speech">يلا نتعلّم!</div>
       </div>
@@ -140,7 +141,7 @@
     <div class="word-line">
       <span class="muted-l">اعمل إشارة</span>
       <span id="word" class="word">—</span>
-      <span id="challenge" class="flame" hidden title="كلمة تحدّي: نقاطها ×2"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="#FF8A3D" d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-8z"/></svg>تحدّي ×2</span>
+      <span id="challenge" class="flame" hidden title="كلمة تحدّي: نقاطها ×2"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path class="flame-i" d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-8z"/></svg>تحدّي ×2</span>
     </div>
     <div class="stage">
       <!-- المرجع -->
@@ -148,7 +149,7 @@
         <div class="ref-head">
           <span class="card-title">شوف وقلّد</span>
           <span id="ref-word" class="ref-word"></span>
-          <button id="ref-full" class="btn3d btn-ink small-btn ref-full-btn" title="تكبير المرجع لملء الشاشة (Esc للخروج)" aria-label="تكبير المرجع">⛶ تكبير</button>
+          <button id="ref-full" class="btn3d btn-secondary small-btn ref-full-btn" title="تكبير المرجع لملء الشاشة (Esc للخروج)" aria-label="تكبير المرجع">⛶ تكبير</button>
         </div>
         <div id="ref-box" class="ref-box">
           <img id="ref" alt="الإشارة المرجعية">
@@ -168,11 +169,11 @@
             <button id="sp-05" class="btn3d seg-btn">0.5×</button>
             <button id="sp-025" class="btn3d seg-btn">0.25×</button>
           </div>
-          <button id="ref-play" class="btn3d btn-ink small-btn">⏸ إيقاف</button>
-          <button id="ref-restart" class="btn3d btn-ink small-btn">↺ إعادة</button>
-          <button id="ref-loop" class="btn3d btn-white small-btn on">🔁 تكرار</button>
-          <button id="ref-zoomtoggle" class="btn3d btn-white small-btn on">🔍 تقريب اليدين</button>
-          <button id="ref-mode" class="btn3d btn-white small-btn">الهيكل بدل الفيديو</button>
+          <button id="ref-play" class="btn3d btn-secondary small-btn">⏸ إيقاف</button>
+          <button id="ref-restart" class="btn3d btn-secondary small-btn">↺ إعادة</button>
+          <button id="ref-loop" class="btn3d btn-secondary small-btn on">تكرار</button>
+          <button id="ref-zoomtoggle" class="btn3d btn-secondary small-btn on">تقريب اليدين</button>
+          <button id="ref-mode" class="btn3d btn-secondary small-btn">الهيكل بدل الفيديو</button>
         </div>
       </section>
       <!-- الكاميرا -->
@@ -193,10 +194,10 @@
         <div class="action-row">
           <span id="diag" class="diag-line" hidden></span>
           <div id="practice-nav" class="practice-nav" hidden>
-            <button id="prac-prev" class="btn3d btn-white small-btn">السابقة</button>
-            <button id="prac-next" class="btn3d btn-white small-btn">التالية</button>
+            <button id="prac-prev" class="btn3d btn-secondary small-btn">السابقة</button>
+            <button id="prac-next" class="btn3d btn-secondary small-btn">التالية</button>
           </div>
-          <button id="start" class="btn3d btn-yellow action-btn" disabled>ابدأ</button>
+          <button id="start" class="btn3d btn-primary action-btn" disabled>ابدأ</button>
         </div>
         <details id="diag-panel" class="diag-panel" hidden>
           <summary>لوحة التشخيص (للمطوّر)</summary>
@@ -211,7 +212,7 @@
 <div id="screen-result" class="screen result-screen" hidden>
   <main class="result-main">
     <section class="result-left">
-      <svg id="trophy" class="bob" width="120" height="120" viewBox="0 0 64 64" role="img" aria-label="كأس"><path d="M18 8h28v14a14 14 0 0 1-28 0z" fill="#FFC93C"/><path d="M18 12H9a8 8 0 0 0 9 12M46 12h9a8 8 0 0 1-9 12" fill="none" stroke="#FFC93C" stroke-width="4"/><rect x="28" y="36" width="8" height="10" fill="#E0A800"/><rect x="20" y="46" width="24" height="8" rx="3" fill="#FFC93C"/><path d="M26 16l4 4 8-8" fill="none" stroke="#2A1A6E" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <svg id="trophy" class="trophy" width="110" height="110" viewBox="0 0 64 64" role="img" aria-label="كأس"><path class="trophy-a" d="M18 8h28v14a14 14 0 0 1-28 0z"/><path class="trophy-line" d="M18 12H9a8 8 0 0 0 9 12M46 12h9a8 8 0 0 1-9 12"/><rect class="trophy-b" x="28" y="36" width="8" height="10"/><rect class="trophy-a" x="20" y="46" width="24" height="8" rx="3"/><path class="trophy-mark" d="M26 16l4 4 8-8"/></svg>
       <span id="res-world" class="muted-l"></span>
       <div id="res-stars" class="res-stars" role="img"></div>
       <div class="score"><span id="res-score">0</span><span class="of">/ 100</span></div>
@@ -230,8 +231,8 @@
       <h2>كلماتك بهالعالم</h2>
       <div id="res-words" class="res-words"></div>
       <div class="btn-row">
-        <button id="res-next" class="btn3d btn-yellow res-btn">رجوع للخريطة</button>
-        <button id="again" class="btn3d btn-ink res-btn">العب مرة ثانية</button>
+        <button id="res-next" class="btn3d btn-primary res-btn">رجوع للخريطة</button>
+        <button id="again" class="btn3d btn-secondary res-btn">العب مرة ثانية</button>
       </div>
     </section>
   </main>
@@ -247,7 +248,7 @@
   <main class="who-main">
     <h1 class="who-title">مين بيلعب؟</h1>
     <div id="who-list" class="who-list"></div>
-    <button id="who-new" class="btn3d btn-yellow mid-cta">+ لاعب جديد</button>
+    <button id="who-new" class="btn3d btn-secondary mid-cta">+ لاعب جديد</button>
   </main>
 </div>
 
@@ -270,8 +271,8 @@
         <span class="set-note">اليد اللي بتشير فيها غالباً. اللعبة بتستخدمها لتضبط الكاميرا (نفس خيار --dominant-hand).</span></div>
       <div id="pf-error" class="form-error" role="alert" hidden></div>
       <div class="form-buttons">
-        <button id="pf-save" type="submit" class="btn3d btn-yellow mid-cta">يلا نبلّش</button>
-        <button id="pf-delete" type="button" class="btn3d btn-ink small-btn" hidden>احذف هالملف</button>
+        <button id="pf-save" type="submit" class="btn3d btn-primary mid-cta">يلا نبلّش</button>
+        <button id="pf-delete" type="button" class="btn3d btn-secondary small-btn" hidden>احذف هالملف</button>
       </div>
     </form>
   </main>
@@ -291,7 +292,7 @@
       <div class="learn-side">
         <div class="learn-head">
           <div id="learn-pick" class="learn-pick">اختار كلمة لتشوف إشارتها</div>
-          <button id="learn-practice" class="btn3d btn-yellow mid-cta" disabled>جرّب بنفسك (تدريب حر)</button>
+          <button id="learn-practice" class="btn3d btn-primary mid-cta" disabled>جرّب بنفسك (تدريب حر)</button>
         </div>
         <span class="set-note learn-note">التدريب الحر بدون قلوب ولا نقاط، وبينحسب بس بسجل محاولاتك.</span>
         <div id="learn-ref-slot" class="learn-ref-slot"></div>
@@ -305,7 +306,7 @@
   <header class="top">
     <button id="prog-back" class="icon-btn" aria-label="رجوع للرئيسية"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
     <span class="brand-name small">تقدّمي</span>
-    <button id="prog-export" class="btn3d btn-yellow small-btn export-btn">تصدير CSV</button>
+    <button id="prog-export" class="btn3d btn-primary small-btn export-btn">تصدير CSV</button>
   </header>
   <main class="prog-main">
     <div id="prog-export-msg" class="export-msg" hidden></div>
