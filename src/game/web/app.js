@@ -1,5 +1,6 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
+// no middle dot (U+00B7) in the texts: Baloo Bhaijaan 2 draws it like the Arabic-Indic digit zero "٠" (the result screen once read "world ٠")
 let ws = null, cfg = null, worlds = [], lastState = null, lastRes = null, view = "home", selWorld = null;
 let prev = { phase: "idle", count: null, word: null, hearts: null, roundKey: null };
 let endTimer = null, endShown = false, dev = false;
@@ -57,6 +58,7 @@ async function loadWorlds() {
   drawLevels();
 }
 const worldById = (id) => worlds.find((w) => w.id === id);
+const worldNumber = (w) => (w && w.number) || (w ? worlds.indexOf(w) + 1 : 0);          // the number comes from the server (position in game_config.json)
 const doneWords = (w) => w.words.filter((x) => x.best_stars > 0).length;
 
 function drawLevels() {
@@ -66,17 +68,21 @@ function drawLevels() {
     const b = document.createElement("button");
     const done = w.completion >= 0.999;
     b.className = "wchip btn3d" + (w.id === selWorld ? " sel" : done ? " done" : "") + (w.unlocked ? "" : " locked");
-    b.textContent = `${i + 1}. ${w.name_ar}` + (done ? " ✓" : w.unlocked ? "" : " 🔒");
+    b.textContent = `${worldNumber(w)}. ${w.name_ar}` + (done ? " ✓" : w.unlocked ? "" : " 🔒");
     b.onclick = () => { selWorld = w.id; drawLevels(); };
     chips.appendChild(b);
   });
   const w = worldById(selWorld);
   if (!w) return;
   const n = w.words.length, d = doneWords(w), st = w.words.reduce((a, x) => a + x.best_stars, 0);
-  $("world-banner").innerHTML = `<div><span class="small-t">العالم ${worlds.indexOf(w) + 1}${w.unlocked ? "" : " · مقفول"}</span><span class="big-t">${w.name_ar}</span></div>
+  $("world-banner").innerHTML = `<div><span class="small-t">العالم ${worldNumber(w)}${w.unlocked ? "" : " – مقفول"}</span><span class="big-t">${w.name_ar}</span></div>
     <div class="wstats"><div><b>${d}/${n}</b>كلمات</div><div><b>${st}/${3 * n}</b>نجوم</div></div>`;
   const path = $("path");
-  path.innerHTML = w.unlocked ? "" : '<div class="lock-note">هالعالم مقفول: خلّص العالم اللي قبله بنسبة كافية لتفتحه.</div>';
+  path.innerHTML = "";
+  const inner = document.createElement("div");
+  inner.className = "path-inner";
+  inner.innerHTML = '<svg class="path-svg" aria-hidden="true"></svg>' + (w.unlocked ? "" : '<div class="lock-note">هالعالم مقفول: خلّص العالم اللي قبله بنسبة كافية لتفتحه.</div>');
+  path.appendChild(inner);
   const cur = w.words.findIndex((x) => x.best_stars === 0);
   const PER = 5;
   for (let r = 0; r * PER < n; r++) {
@@ -99,9 +105,42 @@ function drawLevels() {
       nd.onclick = () => startWorld(w);
       row.appendChild(nd);
     });
-    path.appendChild(row);
+    inner.appendChild(row);
   }
+  requestAnimationFrame(() => { drawPathLine(); focusCurrentNode(); });
 }
+// the dotted line through the nodes: straight inside a row, a curve that bulges outward where it goes to the next row (like the approved design)
+function pathD(points, width, bulge = 64) {
+  if (!points.length) return "";
+  let d = `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    if (Math.abs(a.y - b.y) < 40) d += ` L ${b.x.toFixed(1)} ${b.y.toFixed(1)}`;
+    else {
+      const side = (a.x + b.x) / 2 > width / 2 ? 1 : -1;                       // the turn is on the side where the row ends
+      const out = Math.min(bulge, Math.max(width / 2 - Math.abs((a.x + b.x) / 2 - width / 2) - 8, 24)) * side;
+      d += ` C ${(a.x + out).toFixed(1)} ${a.y.toFixed(1)}, ${(b.x + out).toFixed(1)} ${b.y.toFixed(1)}, ${b.x.toFixed(1)} ${b.y.toFixed(1)}`;
+    }
+  }
+  return d;
+}
+function drawPathLine() {
+  const inner = document.querySelector(".path-inner");
+  if (!inner) return;
+  const svg = inner.querySelector(".path-svg"), base = inner.getBoundingClientRect();
+  const pts = [...inner.querySelectorAll(".node .circ")].map((c) => { const r = c.getBoundingClientRect(); return { x: r.left - base.left + r.width / 2, y: r.top - base.top + r.height / 2 }; });
+  svg.setAttribute("width", base.width); svg.setAttribute("height", base.height); svg.setAttribute("viewBox", `0 0 ${base.width} ${base.height}`);
+  svg.innerHTML = pts.length > 1 ? `<path class="path-line" d="${pathD(pts, base.width)}"/>` : "";
+}
+// the current word is brought into the middle of the map (a big world scrolls inside the map, the chips and the banner stay)
+function focusCurrentNode() {
+  const path = $("path"), cur = path.querySelector(".node.cur");
+  if (!cur) { path.scrollTop = 0; return; }
+  const c = cur.querySelector(".circ").getBoundingClientRect(), p = path.getBoundingClientRect();
+  path.scrollTop = Math.max(0, path.scrollTop + (c.top - p.top) - (p.height / 2 - c.height / 2));
+}
+window.addEventListener("resize", drawPathLine);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawPathLine);
 function startWorld(w) { if (!w.unlocked) return; endShown = false; send({ cmd: "select_world", world: w.id }); }
 
 $("go-levels").onclick = () => { view = "levels"; loadWorlds(); render(lastState); };
@@ -149,7 +188,7 @@ function render(s) {
   lastState = s;
   const pts = s.total_points;
   $("home-points").textContent = pts; $("levels-points").textContent = pts;
-  $("diag").textContent = `الكاميرا: ${s.camera || "?"} · ${s.camera_fps} إطار/ث (معالجة ${s.proc_fps}) · سطوع ${s.luma}` + (s.gain > 1.05 ? ` (تصحيح ×${s.gain})` : "") + ` · ${s.camera_name || "?"} · الكاميرا الخام: ${rawCameraText(s.camera_profile)}` + (s.error ? ` · ${s.error}` : "");
+  $("diag").textContent = `الكاميرا: ${s.camera || "?"} – ${s.camera_fps} إطار/ث (معالجة ${s.proc_fps}) – سطوع ${s.luma}` + (s.gain > 1.05 ? ` (تصحيح ×${s.gain})` : "") + ` – ${s.camera_name || "?"} – الكاميرا الخام: ${rawCameraText(s.camera_profile)}` + (s.error ? ` – ${s.error}` : "");
   drawSettings(s);
   const r = s.round;
   if (!r) {
@@ -222,7 +261,7 @@ function drawSettings(s) {
   $("preview-toggle").textContent = "العرض: " + (mirror ? "مرآة" : "عادي");
   $("pv-mirror").classList.toggle("on", mirror); $("pv-normal").classList.toggle("on", !mirror);
   const p = s.camera_profile || {};
-  $("cal-status").textContent = `الكاميرا الخام: ${rawCameraText(p)}` + (p.input_flipped ? " · بنعكسها قبل المودل" : "");
+  $("cal-status").textContent = `الكاميرا الخام: ${rawCameraText(p)}` + (p.input_flipped ? " – بنعكسها قبل المودل" : "");
   if (prev.refFlip !== undefined && prev.refFlip !== s.ref_flip && prev.word) loadReference(prev.word);    // the reference follows the preview
   prev.refFlip = s.ref_flip;
   drawCameras(s);
@@ -256,7 +295,7 @@ function drawCameras(s) {
     }
     if (!list.length) box.textContent = "ما انلقت كاميرات";
   }
-  $("cam-note").textContent = (s.camera_reason ? (camReason[s.camera_reason] || "") : "") + (s.camera_missing ? ` · الكاميرا المحفوظة "${s.camera_missing}" مش موصولة` : "") + (list.length > 1 ? " · بتبدّل الكاميرا وبتطلب معايرة جديدة لو أول مرة." : "");
+  $("cam-note").textContent = (s.camera_reason ? (camReason[s.camera_reason] || "") : "") + (s.camera_missing ? ` – الكاميرا المحفوظة "${s.camera_missing}" مش موصولة` : "") + (list.length > 1 ? " – بتبدّل الكاميرا وبتطلب معايرة جديدة لو أول مرة." : "");
   $("calib-camname").textContent = s.camera_name ? `الكاميرا: ${s.camera_name} (${s.camera || ""})` : "";
 }
 $("cam-refresh").onclick = () => send({ cmd: "refresh_cameras" });
@@ -293,7 +332,7 @@ function showResult(res) {
   } else if (res.success) {
     b.className = "banner ok";
     b.innerHTML = `<svg width="46" height="46" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#FFFFFF"/><path d="M7 12.5l3.2 3.2L17.5 8.5" fill="none" stroke="#1A7A4B" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <div><span class="bt">برافو! إشارة صحيحة</span><span class="bs">${"★".repeat(res.stars)}${"☆".repeat(3 - res.stars)} · +${res.points} نقطة${res.challenge ? " (تحدّي ×2)" : ""}</span></div>`;
+      <div><span class="bt">برافو! إشارة صحيحة</span><span class="bs">${"★".repeat(res.stars)}${"☆".repeat(3 - res.stars)} – +${res.points} نقطة${res.challenge ? " (تحدّي ×2)" : ""}</span></div>`;
     confetti(); play("success");
   } else {
     const near = res.nearest_wrong ? `حركتك كانت أقرب لإشارة "${res.nearest_wrong.ar}". شوفها كمان مرة.` : "شوف الإشارة كمان مرة.";
@@ -309,11 +348,14 @@ function showResult(res) {
 
 // ------------------------------------------------------------------ result screen (end of a round)
 function drawResult(r) {
-  const w = worldById(r.world) || { words: [], name_ar: "" };
+  let w = worldById(r.world);
+  if (!w) { loadWorlds().then(() => { if (worldById(r.world) && view === "result") drawResult(r); }); w = { words: [], name_ar: "" }; }     // the worlds were not loaded yet: load them, draw again
   const n = w.words.length || r.progress[1] || 1, got = Object.values(r.stars).reduce((a, b) => a + b, 0);
   const won = r.status === "won", score = Math.round((100 * got) / (3 * n)), big = won ? Math.max(1, Math.round(got / n)) : Math.round(got / n);
   $("trophy").style.opacity = won ? 1 : 0.45;
-  $("res-world").textContent = (won ? "خلّصت العالم · " : "انتهت القلوب · ") + w.name_ar;
+  const num = worldNumber(w);
+  $("res-world").innerHTML = `<span>${won ? "خلّصت" : "انتهت القلوب بـ"}</span> ${num ? `<span class="wpill">العالم ${num}</span>` : ""} <span class="wname"></span>`;
+  $("res-world").querySelector(".wname").textContent = w.name_ar;                       // textContent: a name is never HTML
   $("res-stars").innerHTML = [0, 1, 2].map((i) => star(i === 1 ? 76 : 64, i < big ? "#FFC93C" : "#5B47B8", `style="animation-delay:${0.2 + 0.3 * i}s"`)).join("");
   $("res-stars").setAttribute("aria-label", `${big} من 3 نجوم`);
   $("res-score").textContent = score;
@@ -351,7 +393,7 @@ function fillDiagnostics(res) {
     row("اليد برا الصورة (من فريمات الإشارة)", `${g.hands_out_pct}%`) +
     row("sign_found (اكتُشفت إشارة)", g.sign_found ? "نعم" : "لا (استُخدم التسجيل كله)") +
     row("مستوى اليد المرفوعة", g.raise_level) +
-    row("الكاميرا المستخدمة", `${g.camera_name || "؟"} · ${g.camera_size || "؟"}`) +
+    row("الكاميرا المستخدمة", `${g.camera_name || "؟"} – ${g.camera_size || "؟"}`) +
     row("الكاميرا الخام", (g.raw_camera === "mirrored" ? "معكوسة" : g.raw_camera === "normal" ? "طبيعية" : "غير معايَرة") + (g.input_flipped ? " (انعكست قبل MediaPipe)" : " (بدون عكس)")) +
     row("الاتجاه المستخدم", orientationText(g)) +
     row("المدة (فريمات الإشارة → الهدف)", g.duration_normalize ? `${g.segment_frames} → ${g.warped_to || "—"}` : `بدون توحيد (${g.segment_frames})`) +

@@ -22,6 +22,7 @@ EDGES = [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\P
 
 WORLD_NAMES = ["التحيات", "العائلة", "أفعال يومية", "العلاقات", "الأماكن", "البيت", "المشاعر"]
 WORDS = ["يأكل", "يشرب", "ينام", "يستيقظ", "يسمع", "يفتح", "يمشي", "يحب", "يساعد", "يدخل"]
+BIG = WORDS + ["يقفل", "يجلس", "يقف", "يكتب", "يقرأ", "يركض", "يسبح", "يغسل", "يطبخ", "يشوي", "يحرث", "يزرع", "يبني", "يهدم", "يرسم", "يغني", "يضحك", "يبكي", "ينادي", "يدخن", "يحمل", "يرمي"]   # 32 words: a big world (2 x 32 = the 4th world)
 
 
 def synthetic_frame(w, h, skeleton_only=False):
@@ -88,9 +89,11 @@ def rich_refs():
 def mocks(rich=False):
     cam, ref = synthetic_frame(1280, 720), synthetic_frame(480, 360, True)
     refs = rich_refs() if rich else None
-    worlds = [dict(id=f"w{i}", name_ar=n, name_en=n, unlocked=i < 4, completion=1.0 if i < 2 else 0.4 if i == 2 else 0.0,
-                   words=[dict(id=f"{i}{j}", ar=w, en=w, challenge=j in (3, 7), acc=.7, best_stars=([3, 2, 3, 1] + [0] * 6)[j] if i == 2 else 3 if i < 2 else 0)
-                          for j, w in enumerate(WORDS)]) for i, n in enumerate(WORLD_NAMES)]
+    def stars(i, j):
+        return ([3, 2, 3, 1] + [0] * 6)[j] if i == 2 else (3 if j < 17 else 0) if i == 3 else 3 if i < 2 else 0
+    worlds = [dict(id=f"w{i}", number=i + 1, name_ar=n, name_en=n, unlocked=i < 4, completion=1.0 if i < 2 else 0.4 if i == 2 else 0.5 if i == 3 else 0.0,
+                   words=[dict(id=f"{i}{j}", ar=w, en=w, challenge=j in (3, 7), acc=.7, best_stars=stars(i, j))
+                          for j, w in enumerate(BIG if i == 3 else WORDS)]) for i, n in enumerate(WORLD_NAMES)]
     refs_js = ("(u.includes('mode=video') ? window.__refs.video : window.__refs.skeleton)" if rich else
                "{{ mode: 'skeleton', fps: 30, fallback: false, video_available: true, skeleton_available: true, frames: ['{0}', '{0}', '{0}'], zoom_frames: ['{0}', '{0}', '{0}'] }}".format("data:image/jpeg;base64," + ref).replace("{{", "{").replace("}}", "}"))
     return f"""<script>
@@ -131,6 +134,16 @@ setTimeout(() => {
     out.levels = { visible: !$('screen-levels').hidden, chips: $('world-chips').children.length, nodes: document.querySelectorAll('.node').length,
       done: document.querySelectorAll('.node.done').length, cur: document.querySelectorAll('.node.cur').length, flames: document.querySelectorAll('.flame-s').length,
       banner: $('world-banner').textContent.replace(/\\s+/g, ' ') };
+    const lineD = () => ($('path').querySelector('.path-line') || { getAttribute: () => '' }).getAttribute('d') || '';
+    const mapInfo = () => { const P = $('path'), cur = P.querySelector('.node.cur'), pr = P.getBoundingClientRect(), cr = cur ? cur.querySelector('.circ').getBoundingClientRect() : null;
+      return { nodes: P.querySelectorAll('.node').length, rows: P.querySelectorAll('.prow').length, curves: (lineD().match(/C/g) || []).length, lines: (lineD().match(/L/g) || []).length,
+               overflowY: getComputedStyle(P).overflowY, scrollable: P.scrollHeight > P.clientHeight + 5, scrollTop: Math.round(P.scrollTop), curVisible: !!cr && cr.top >= pr.top && cr.bottom <= pr.bottom,
+               svgBox: P.querySelector('.path-svg').getBoundingClientRect().height > 100, banner: $('world-banner').textContent.replace(/\s+/g, ' ') }; };
+    drawPathLine(); focusCurrentNode();
+    out.mapSmall = mapInfo();
+    document.querySelectorAll('.wchip')[3].click(); drawPathLine(); focusCurrentNode();                    // the big world (32 words)
+    out.mapBig = mapInfo();
+    document.querySelectorAll('.wchip')[2].click(); drawPathLine(); focusCurrentNode();
     tick(base({}));
     out.green = { play: !$('screen-play').hidden, startDisabled: $('start').disabled, boxOk: $('cam-box').classList.contains('ok'), msg: $('pos-msg').textContent,
       silhouette: $('silhouette').innerHTML.length > 50, hearts: $('hearts').querySelectorAll('svg').length, word: $('word').textContent, segs: $('segments').children.length, label: $('start').textContent };
@@ -172,7 +185,10 @@ setTimeout(() => {
     out.diagRaw = $('diag-table').textContent.includes('الكاميرا الخام');
     tick(base({ round: rnd({ status: 'won', progress: [10, 10], word: null, stars: Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['2' + i, 3 - (i % 3)])) }) }));
     setTimeout(() => {
-      out.result = { visible: !$('screen-result').hidden, playHidden: $('screen-play').hidden, score: $('res-score').textContent, words: $('st-words').textContent,
+      drawResult(rnd({ status: 'lost', progress: [4, 10], word: null, hearts: 0 }));
+      out.lost = $('res-world').textContent.replace(/\s+/g, ' ');
+      drawResult(rnd({ status: 'won', progress: [10, 10], word: null }));
+      out.result = { world: $('res-world').textContent.replace(/\s+/g, ' '), pill: ($('res-world').querySelector('.wpill') || {}).textContent, visible: !$('screen-result').hidden, playHidden: $('screen-play').hidden, score: $('res-score').textContent, words: $('st-words').textContent,
         hearts: $('st-hearts').textContent, listed: $('res-words').children.length, title: $('res-title').textContent };
       out.reference = { info: $('ref-info').textContent, src: $('ref').src.slice(0, 30), modeBtn: $('ref-mode').textContent };
       show('play'); $('ref-restart').click();                                   // the player screen is hidden at this point of the check: show it (the bar needs a size)
@@ -208,6 +224,7 @@ SCREENS = {
     "play_countdown": "tick(base({ phase: 'countdown', time_left: 2.3 }));",
     "play_correct": "tick(base({ phase: 'result' })); showResult(sample); tick(base({ phase: 'result' }));",
     "play_wrong": "tick(base({ phase: 'result', round: rnd({ hearts: 4 }) })); showResult({ ...sample, success: false, stars: 0, points: 0 }); tick(base({ phase: 'result', round: rnd({ hearts: 4 }) }));",
+    "levels_big": "tick(base({ round: null })); $('go-levels').click(); setTimeout(() => document.querySelectorAll('.wchip')[3].click(), 300);",
     "ref_video": "tick(base({})); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(8); drawRefButtons(); }, 400);",
     "ref_skeleton": "tick(base({})); setTimeout(() => { $('ref-mode').click(); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(9); drawRefButtons(); }, 400); }, 300);",
     "ref_fullscreen": "tick(base({})); setTimeout(() => { $('ref-mode').click(); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(9); $('sp-05').click(); setRefExpanded(true); }, 400); }, 300);",
@@ -268,8 +285,13 @@ def main():
     print(json.dumps(out, ensure_ascii=False, indent=1))
     o = out
     checks = {
-        "home": o["home"]["homeVisible"] and o["home"]["points"] == "320" and o["home"]["stars"] == "69",
+        "home": o["home"]["homeVisible"] and o["home"]["points"] == "320" and o["home"]["stars"] == "120",
         "levels": o["levels"]["visible"] and o["levels"]["chips"] == 7 and o["levels"]["nodes"] == 10 and o["levels"]["done"] == 4 and o["levels"]["cur"] == 1 and o["levels"]["flames"] == 2,
+        "map line: straight in a row, a curve between rows": o["mapSmall"]["rows"] == 2 and o["mapSmall"]["curves"] == 1 and o["mapSmall"]["lines"] == 8 and o["mapBig"]["rows"] == 7 and o["mapBig"]["curves"] == 6 and o["mapBig"]["lines"] == 25 and o["mapBig"]["svgBox"],
+        "big world scrolls inside the map and the current word is in view": o["mapBig"]["nodes"] == 32 and o["mapBig"]["overflowY"] == "auto" and o["mapBig"]["scrollable"] and o["mapBig"]["scrollTop"] > 0 and o["mapBig"]["curVisible"],
+        "small world: current word in view": o["mapSmall"]["curVisible"] and "العالم 3" in o["mapSmall"]["banner"] and "العالم 4" in o["mapBig"]["banner"],
+        "result screen shows the world number and name": o["result"]["pill"] == "العالم 3" and "أفعال يومية" in o["result"]["world"] and "خلّصت" in o["result"]["world"] and not any(c in o["result"]["world"] + o["lost"] for c in "٠·"),
+        "result screen after the hearts are gone": "انتهت القلوب" in o["lost"] and "العالم 3" in o["lost"] and "أفعال يومية" in o["lost"],
         "play green": o["green"]["play"] and o["green"]["startDisabled"] is False and o["green"]["boxOk"] and o["green"]["msg"] == "تمام، ابقَ هيك" and o["green"]["hearts"] == 7
                       and o["green"]["segs"] == 5 and o["green"]["word"] == "يسمع" and o["green"]["label"] == "ابدأ (5 ثواني)",
         "play red": o["red"]["startDisabled"] and o["red"]["boxBad"] and o["red"]["msg"] == "قرّب شوي",
@@ -277,7 +299,7 @@ def main():
         "recording": o["recording"]["recHidden"] is False and o["recording"]["fill"].startswith("4") and o["recording"]["overlay"] == "ابدأ!",
         "hand out": o["handout"]["msg"] == "يدك برا الصورة!" and o["handout"]["boxClass"],
         "judging": o["evaluating"]["judge"] and o["evaluating"]["recHidden"],
-        "correct": "برافو" in o["correct"]["banner"] and "ok" in o["correct"]["cls"] and o["correct"]["confetti"] == 14 and o["correct"]["label"] == "الكلمة التالية" and o["correct"]["diagRows"] == 13 and "UGREEN Camera · 1280x720" in o["correct"]["diagText"] and "28.5" in o["correct"]["diagText"] and "معكوسة" in o["correct"]["diagText"],
+        "correct": "برافو" in o["correct"]["banner"] and "ok" in o["correct"]["cls"] and o["correct"]["confetti"] == 14 and o["correct"]["label"] == "الكلمة التالية" and o["correct"]["diagRows"] == 13 and "UGREEN Camera – 1280x720" in o["correct"]["diagText"] and "28.5" in o["correct"]["diagText"] and "معكوسة" in o["correct"]["diagText"],
         "diagnostics hidden by default, shown by Shift+D": o["correct"]["panelHidden"] and o["correct"]["diagLineHidden"] and o["dev"]["panelHidden"] is False and o["dev"]["diagLineHidden"] is False,
         "wrong": "انكسر قلب" in o["wrong"]["banner"] and "يشم" in o["wrong"]["banner"] and "bad" in o["wrong"]["cls"],
         "invalid": "برا الصورة" in o["invalid"]["banner"] and "warn" in o["invalid"]["cls"],

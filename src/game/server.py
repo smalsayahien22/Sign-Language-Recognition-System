@@ -306,10 +306,10 @@ class Engine:
     def worlds_payload(self):
         with self.lock:
             unlocked = set(self.progress.unlocked(self.worlds, self.cfg))
-            return [dict(id=w.id, name_ar=w.name_ar, name_en=w.name_en, unlocked=w.id in unlocked,
+            return [dict(id=w.id, number=i + 1, name_ar=w.name_ar, name_en=w.name_en, unlocked=w.id in unlocked,
                          completion=round(self.progress.world_completion(w), 3),
                          words=[dict(id=x.id, ar=x.ar, en=x.en, challenge=x.challenge, acc=round(x.mean_acc, 3),
-                                     best_stars=self.progress.data["best_stars"].get(x.id, 0)) for x in w.words]) for w in self.worlds]
+                                     best_stars=self.progress.data["best_stars"].get(x.id, 0)) for x in w.words]) for i, w in enumerate(self.worlds)]
 
     def _result_dict(self, res, top, diagnostics, saved):
         nm = lambda c: dict(id=c, ar=self.names.get(c, (c, c))[0], en=self.names.get(c, (c, c))[1]) if c else None
