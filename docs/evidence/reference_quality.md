@@ -22,3 +22,11 @@ The reference clip of a word is an original KArSL video, read at display time fr
 
 ## Not in the repository
 No video and no face is committed. The screenshots in `docs/design/screenshots/ref_*.png` use a cartoon "video" (blurred cartoon head) and the skeleton drawn from dataset keypoints (numbers only).
+
+## How the pictures reach the page (a bug found on the way)
+With the 960 px pictures one word is 2.4-3.8 MB. As ONE JSON response (the first version) uvicorn on Windows (Python 3.14, Proactor loop) **cut the response short at about 2.7 MB**
+whenever the client asks for the connection to be closed after the response (`Connection: close`, HTTP/1.0: Python's urllib, `curl --http1.0`): measured 2,741,760 of
+2,761,284 bytes and then a 19 s stall and a reset; with keep-alive (curl, browsers) it worked. This is also what made `scripts/game_selftest.py` fail now and then
+with `ConnectionResetError` on the old 0.3 MB reference. The page therefore loads the reference as many small responses:
+`GET /api/reference/<word>/meta` (mode, fps, the URLs of the frames) and `GET /api/reference/<word>/frame/<i>` (one JPEG of 20-60 KB, `?zoom=1` for the hands inset),
+all preloaded before the playback starts. Checked with urllib (`Connection: close`): 228 frame files of 3 words, 0 failures. The old one-JSON endpoint stays for scripts.

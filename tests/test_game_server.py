@@ -39,7 +39,7 @@ class StubEngine:
     def reference(self):
         class R:
             def get(self, word, mode, mirror=True):
-                return dict(mode="skeleton", fps=30.0, frames=[b"\xff\xd8x"], fallback=mode == "video", reason="r")
+                return dict(mode="skeleton", fps=30.0, frames=[b"\xff\xd8x", b"\xff\xd8y"], zoom_frames=[b"\xff\xd8z", b"\xff\xd8w"], fallback=mode == "video", reason="r")
 
             def info(self, word):
                 return dict(video_available=False, skeleton_available=True)
@@ -63,7 +63,16 @@ def test_http_endpoints_and_websocket_protocol():
         assert client.get("/static/app.js").status_code == 200
         assert client.get("/api/config").json()["silhouette"]["cx"] == 0.5
         ref = client.get("/api/reference/0160?mode=video").json()
-        assert ref["mode"] == "skeleton" and ref["fallback"] is True and len(ref["frames"]) == 1 and ref["skeleton_available"]
+        assert ref["mode"] == "skeleton" and ref["fallback"] is True and len(ref["frames"]) == 2 and ref["skeleton_available"]
+        # the page loads the reference as small pictures: /meta lists their URLs, each /frame is a JPEG of its own
+        meta = client.get("/api/reference/0160/meta?mode=video").json()
+        assert meta["mode"] == "skeleton" and meta["fallback"] is True and len(meta["frames"]) == 2 and len(meta["zoom_frames"]) == 2 and meta["fps"] == 30.0
+        f1 = client.get(meta["frames"][1])
+        z0 = client.get(meta["zoom_frames"][0])
+        assert f1.status_code == 200 and f1.headers["content-type"] == "image/jpeg" and f1.content == b"\xff\xd8y" and z0.content == b"\xff\xd8z"
+        assert "max-age" in f1.headers["cache-control"]
+        assert client.get("/api/reference/0160/frame/5?mode=video&flip=1").status_code == 404                 # no such frame
+        assert client.get("/api/reference/0160/frame/-1?mode=video&flip=1").status_code == 404
         with client.websocket_connect("/ws") as ws:
             tick = ws.receive_json()
             assert tick["type"] == "tick" and tick["state"]["phase"] == "idle" and tick["frame"]      # base64 JPEG

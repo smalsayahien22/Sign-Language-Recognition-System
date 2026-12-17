@@ -64,7 +64,7 @@ def synthetic_video(n=14, W=960, H=540):
         cw, ch = 280, 210
         cx0, cy0 = int(np.clip(hand[0] - cw // 2, 0, W - cw)), int(np.clip(hand[1] - ch // 2 - 20, 0, H - ch))
         zooms.append(cv2.resize(img[cy0:cy0 + ch, cx0:cx0 + cw], (400, 300), interpolation=cv2.INTER_CUBIC))
-    enc = lambda a: base64.b64encode(cv2.imencode(".jpg", a, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()).decode()
+    enc = lambda a: "data:image/jpeg;base64," + base64.b64encode(cv2.imencode(".jpg", a, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()).decode()
     return [enc(f) for f in frames], [enc(z) for z in zooms]
 
 
@@ -79,7 +79,7 @@ def rich_refs():
     smp = pp.preprocess_sample(f)
     skel = reference.draw_skeleton_frames(smp, mirror=False)[::2]
     skz = reference.draw_skeleton_frames(smp, mirror=False, zoom=True)[::2]
-    b64 = lambda L: [base64.b64encode(x).decode() for x in L]
+    b64 = lambda L: ["data:image/jpeg;base64," + base64.b64encode(x).decode() for x in L]            # the page gets URLs; here data URLs
     vf, vz = synthetic_video()
     return dict(skeleton=dict(mode="skeleton", fps=15, fallback=False, video_available=True, skeleton_available=True, frames=b64(skel), zoom_frames=b64(skz)),
                 video=dict(mode="video", fps=15, fallback=False, video_available=True, skeleton_available=True, frames=vf, zoom_frames=vz))
@@ -92,7 +92,7 @@ def mocks(rich=False):
                    words=[dict(id=f"{i}{j}", ar=w, en=w, challenge=j in (3, 7), acc=.7, best_stars=([3, 2, 3, 1] + [0] * 6)[j] if i == 2 else 3 if i < 2 else 0)
                           for j, w in enumerate(WORDS)]) for i, n in enumerate(WORLD_NAMES)]
     refs_js = ("(u.includes('mode=video') ? window.__refs.video : window.__refs.skeleton)" if rich else
-               "{{ mode: 'skeleton', fps: 30, fallback: false, video_available: true, skeleton_available: true, frames: ['{0}', '{0}', '{0}'], zoom_frames: ['{0}', '{0}', '{0}'] }}".format(ref).replace("{{", "{").replace("}}", "}"))
+               "{{ mode: 'skeleton', fps: 30, fallback: false, video_available: true, skeleton_available: true, frames: ['{0}', '{0}', '{0}'], zoom_frames: ['{0}', '{0}', '{0}'] }}".format("data:image/jpeg;base64," + ref).replace("{{", "{").replace("}}", "}"))
     return f"""<script>
 class FakeWS {{ constructor() {{ this.readyState = 1; setTimeout(() => this.onopen && this.onopen(), 0); }} send(m) {{ (window.__sent = window.__sent || []).push(m); }} }}
 window.WebSocket = FakeWS;
@@ -100,7 +100,8 @@ window.__cam = "{cam}";
 window.__refs = {json.dumps(refs) if rich else "null"};
 window.fetch = async (u) => ({{ json: async () => (u.includes('/api/config') ? {{ silhouette: {{ cx: .5, cy: .55, shoulder_width_h: .24, nose_dx_sw: 0, nose_dy_sw: -.45 }} }}
   : u.includes('/api/worlds') ? {json.dumps(worlds, ensure_ascii=False)}
-  : {refs_js}) }});
+  : u.includes('/meta') ? {refs_js}
+  : {{}}) }});
 </script>"""
 
 

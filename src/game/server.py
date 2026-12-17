@@ -704,16 +704,46 @@ def create_app(engine):
     def config_():
         return engine.config_payload()
 
+    def _ref(word, mode):
+        """(requested mode, flip, store entry) of the reference of a word; the store caches, so the frame requests after /meta are cheap."""
+        mode = mode if mode in ("video", "skeleton") else "video"
+        flip = getattr(engine, "reference_flip", lambda: True)()           # same picture convention as the preview (Engine.reference_flip)
+        return mode, flip, engine.reference.get(word, mode, flip)
+
     @app.get("/api/reference/{word}")
     def reference(word: str, mode: str = "video"):
-        """Frames (base64 JPEG, mirrored) of the reference sign: mode video (face blurred) or skeleton; the video falls back to the skeleton."""
-        flip = getattr(engine, "reference_flip", lambda: True)()           # same picture convention as the preview (Engine.reference_flip)
-        r = engine.reference.get(word, mode if mode in ("video", "skeleton") else "video", flip)
+        """All the frames in one JSON (base64 JPEG). Several MB: the page does NOT use it (see /meta); kept for scripts and tests."""
+        mode, flip, r = _ref(word, mode)
         info = engine.reference.info(word)
         return dict(word=word, mode=r["mode"], fps=r["fps"], fallback=r["fallback"], reason=r["reason"],
                     video_available=info["video_available"], skeleton_available=info["skeleton_available"],
                     frames=[base64.b64encode(f).decode() for f in r["frames"]],
                     zoom_frames=[base64.b64encode(f).decode() for f in r.get("zoom_frames", [])])
+
+    @app.get("/api/reference/{word}/meta")
+    def reference_meta(word: str, mode: str = "video"):
+        """What the page needs to play the reference: mode, fps, and the URLs of the frames (each one a small JPEG: see /frame). Building the frames
+        (face blur) can take a few seconds the first time. Many small responses instead of one of several MB: a big response that is closed right
+        after it is sent (Connection: close, HTTP/1.0 clients) is cut short by uvicorn on Windows."""
+        mode, flip, r = _ref(word, mode)
+        info = engine.reference.info(word)
+        base = f"/api/reference/{word}/frame"
+        q = f"mode={mode}&flip={int(bool(flip))}"
+        return dict(word=word, mode=r["mode"], fps=r["fps"], fallback=r["fallback"], reason=r["reason"], flip=bool(flip),
+                    video_available=info["video_available"], skeleton_available=info["skeleton_available"],
+                    frames=[f"{base}/{i}?{q}" for i in range(len(r["frames"]))],
+                    zoom_frames=[f"{base}/{i}?{q}&zoom=1" for i in range(len(r.get("zoom_frames", [])))])
+
+    @app.get("/api/reference/{word}/frame/{i}")
+    def reference_frame(word: str, i: int, mode: str = "video", flip: int = 1, zoom: int = 0):
+        from fastapi import HTTPException
+        from fastapi.responses import Response
+        mode = mode if mode in ("video", "skeleton") else "video"
+        r = engine.reference.get(word, mode, bool(flip))
+        frames = r.get("zoom_frames", []) if zoom else r["frames"]
+        if not 0 <= i < len(frames):
+            raise HTTPException(status_code=404, detail="no such frame")
+        return Response(content=frames[i], media_type="image/jpeg", headers={"Cache-Control": "private, max-age=600"})
 
     @app.websocket("/ws")
     async def ws(sock: WebSocket):

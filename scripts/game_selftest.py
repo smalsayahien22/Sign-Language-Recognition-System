@@ -93,9 +93,14 @@ def main():
     print("saved attempts:", [f.name for f in saved], "| keys of the first:", sorted(z.files)[:12], "...",
           "| target", str(z["target"]), "| frames", len(z["pose"]), "| fps", float(z["fps"]))
     import urllib.request
-    ref = json.load(urllib.request.urlopen(f"http://127.0.0.1:{a.port}/api/reference/{first}?mode=video"))
-    print("reference:", {k: ref[k] for k in ("mode", "fps", "fallback", "reason", "video_available", "skeleton_available")}, "| frames", len(ref["frames"]))
-    ref2 = json.load(urllib.request.urlopen(f"http://127.0.0.1:{a.port}/api/reference/{first}?mode=skeleton"))
+    base = f"http://127.0.0.1:{a.port}"
+    ref = json.load(urllib.request.urlopen(f"{base}/api/reference/{first}/meta?mode=video"))             # what the page uses: URLs of small JPEGs
+    print("reference:", {k: ref[k] for k in ("mode", "fps", "fallback", "reason", "video_available", "skeleton_available")}, "| frames", len(ref["frames"]),
+          "| hands inset frames", len(ref["zoom_frames"]))
+    f0 = urllib.request.urlopen(base + ref["frames"][0]).read()
+    z0 = urllib.request.urlopen(base + ref["zoom_frames"][0]).read() if ref["zoom_frames"] else b""
+    print("first frame", len(f0) // 1024, "KB, inset frame", len(z0) // 1024, "KB (each a separate small response)")
+    ref2 = json.load(urllib.request.urlopen(f"{base}/api/reference/{first}/meta?mode=skeleton"))
     print("reference skeleton:", ref2["mode"], len(ref2["frames"]), "frames")
     srv.should_exit = True
     time.sleep(0.5)

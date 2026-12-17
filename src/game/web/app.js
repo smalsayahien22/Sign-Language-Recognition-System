@@ -368,14 +368,20 @@ document.addEventListener("keydown", (e) => { if (e.shiftKey && (e.key === "D" |
 // the video is the default when it exists (the face is blurred by the server), the skeleton is the alternative / the fallback.
 // speeds 1x / 0.5x / 0.25x, restart, automatic loop, a progress bar with start and end marks, an inset that magnifies the hands, full screen.
 const ref = { mode: "video", frames: [], zoom: [], fps: 30, i: 0, timer: null, speed: 1, word: null, playing: true, loop: true, zoomOn: true, hasVideo: false, kind: "video" };
-const dataUrl = (b) => "data:image/jpeg;base64," + b;
+const preloaded = [];                                                  // keeps the decoded pictures alive
+async function preloadRef(urls) {
+  preloaded.length = 0;
+  await Promise.all(urls.map((u) => { const im = new Image(); im.src = u; preloaded.push(im); return im.decode ? im.decode().catch(() => {}) : Promise.resolve(); }));
+}
 async function loadReference(word, mode = ref.mode) {
   ref.word = word; ref.mode = mode;
   $("ref-info").textContent = "جاري تحميل الإشارة المرجعية…";
   try {
-    const r = await (await fetch(`/api/reference/${word}?mode=${mode}`)).json();
+    const r = await (await fetch(`/api/reference/${word}/meta?mode=${mode}`)).json();
     if (ref.word !== word) return;                                     // the word changed meanwhile
-    ref.frames = r.frames.map(dataUrl); ref.zoom = (r.zoom_frames || []).map(dataUrl); ref.fps = r.fps || 30; ref.kind = r.mode;
+    ref.frames = r.frames; ref.zoom = r.zoom_frames || []; ref.fps = r.fps || 30; ref.kind = r.mode;   // URLs of small JPEGs (data URLs in the checks)
+    await preloadRef([...ref.frames, ...ref.zoom]);                   // all the pictures are in the browser before it plays: no flicker, no gaps
+    if (ref.word !== word) return;
     $("ref-info").textContent = r.mode === "none" ? "ما في إشارة مرجعية لهالكلمة" :
       (r.mode === "skeleton" ? "هيكل نقاط" + (r.fallback ? " (الفيديو غير متوفر، هيك استُخدم الهيكل)" : "") : "فيديو (الوجه مموّه تلقائياً)");
     $("ref-mode").textContent = r.mode === "video" ? "الهيكل بدل الفيديو" : "الفيديو بدل الهيكل";
