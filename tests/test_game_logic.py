@@ -15,15 +15,20 @@ def worlds():
 
 
 # ---------------------------------------------------------------- worlds
-def test_seven_worlds_cover_the_151_words_exactly_once(worlds):
-    # why: every word of the model belongs to exactly one world, with the ranges agreed for the game
-    assert [w.id for w in worlds] == ["greetings", "family", "verbs", "relations", "places", "home", "adjectives"]
-    assert [len(w.words) for w in worlds] == [4, 32, 32, 6, 16, 12, 49]
+def test_eleven_worlds_cover_the_151_words_exactly_once(worlds):
+    # why: every word of the model belongs to exactly one world; the worlds follow the MEANING of the words and have similar sizes
+    assert [w.id for w in worlds] == ["greetings", "relatives", "people_events", "daily_verbs", "work_verbs", "places", "home", "appearance", "feelings", "character", "values"]
+    assert [len(w.words) for w in worlds] == [10, 17, 15, 14, 11, 16, 12, 11, 13, 14, 18]
+    assert all(10 <= len(w.words) <= 18 for w in worlds)                 # similar sizes (the biggest is less than twice the smallest)
     ids = [x for w in worlds for x in w.word_ids()]
     assert len(ids) == len(set(ids)) == 151 and sorted(ids) == [f"{i:04d}" for i in range(160, 311)]
-    greetings = next(w for w in worlds if w.id == "greetings")
-    assert sorted(greetings.word_ids()) == ["0289", "0290", "0291", "0293"]
-    assert sorted(next(w for w in worlds if w.id == "relations").word_ids()) == ["0292", "0294", "0295", "0296", "0297", "0298"]
+    where = {x: w.id for w in worlds for x in w.word_ids()}
+    # a few words by meaning: greetings and neighbours / friends, a daily verb, a work verb, love and hate with the feelings, thinking and helping with the values
+    expect = {"0289": "greetings", "0290": "greetings", "0293": "greetings", "0292": "greetings", "0298": "greetings", "0195": "relatives", "0213": "relatives", "0206": "people_events",
+              "0202": "people_events", "0160": "daily_verbs", "0189": "daily_verbs", "0169": "work_verbs", "0187": "work_verbs", "0273": "places", "0288": "places", "0299": "home",
+              "0224": "appearance", "0259": "appearance", "0238": "feelings", "0174": "feelings", "0175": "feelings", "0240": "character", "0272": "character", "0181": "values",
+              "0182": "values", "0267": "values"}
+    assert {k: where[k] for k in expect} == expect
 
 
 def test_words_are_ordered_easy_to_hard_and_challenges_come_last(worlds):
@@ -113,7 +118,7 @@ def test_config_file_has_the_agreed_values():
     assert (CFG.hearts, CFG.attempt_seconds, CFG.countdown_seconds) == (7, 5.0, 3.0)
     assert CFG.challenge_mean_acc_threshold == 0.65
     assert (CFG.three_stars_min_prob, CFG.one_star_top_k) == (0.5, 3)
-    assert len(CFG.worlds) == 7
+    assert len(CFG.worlds) == 11
 
 
 # ---------------------------------------------------------------- round
@@ -125,12 +130,13 @@ def play(rnd, ok):
 
 def test_round_hearts_points_and_progress(worlds):
     # why: a failure costs a heart and repeats the word; a success scores and moves on
-    rnd = logic.Round(worlds[0], CFG)                      # greetings: 4 words
-    assert (rnd.hearts, rnd.points, rnd.progress, rnd.status) == (7, 0, (0, 4), "playing")
+    n = len(worlds[0].words)                               # greetings
+    rnd = logic.Round(worlds[0], CFG)
+    assert (rnd.hearts, rnd.points, rnd.progress, rnd.status) == (7, 0, (0, n), "playing")
     first = rnd.current_word
-    assert play(rnd, False) == "playing" and rnd.hearts == 6 and rnd.current_word == first and rnd.progress == (0, 4)
+    assert play(rnd, False) == "playing" and rnd.hearts == 6 and rnd.current_word == first and rnd.progress == (0, n)
     play(rnd, True)
-    assert rnd.index == 1 and rnd.points > 0 and rnd.stars[first.id] == 3 and rnd.progress == (1, 4)
+    assert rnd.index == 1 and rnd.points > 0 and rnd.stars[first.id] == 3 and rnd.progress == (1, n)
     assert rnd.current_word != first
 
 
@@ -145,9 +151,10 @@ def test_round_lost_when_the_hearts_are_gone(worlds):
 
 def test_round_won_after_all_words(worlds):
     rnd = logic.Round(worlds[0], CFG)
-    for _ in range(4):
+    n = len(worlds[0].words)
+    for _ in range(n):
         status = play(rnd, True)
-    assert status == "won" and rnd.progress == (4, 4) and rnd.hearts == 7 and rnd.current_word is None
+    assert status == "won" and rnd.progress == (n, n) and rnd.hearts == 7 and rnd.current_word is None
     expected = sum(CFG.points[3] * (CFG.challenge_multiplier if w.challenge else 1) for w in worlds[0].words)
     assert rnd.points == expected
 
@@ -163,7 +170,7 @@ def test_round_to_dict_is_json_ready(worlds):
     rnd = logic.Round(worlds[0], CFG)
     play(rnd, True)
     d = json.loads(json.dumps(rnd.to_dict()))
-    assert d["hearts"] == 7 and d["max_hearts"] == 7 and d["progress"] == [1, 4] and d["status"] == "playing"
+    assert d["hearts"] == 7 and d["max_hearts"] == 7 and d["progress"] == [1, len(worlds[0].words)] and d["status"] == "playing"
     assert d["word"]["id"] == rnd.current_word.id and set(d["word"]) == {"id", "ar", "en", "challenge"}
 
 
@@ -189,7 +196,7 @@ def test_progress_keeps_the_best_stars_and_marks_completed_worlds(worlds, tmp_pa
     r1.stars = {"0289": 1}
     pr.record_round(r1)
     r2 = logic.Round(worlds[0], CFG)
-    for _ in range(4):
+    for _ in range(len(worlds[0].words)):
         play(r2, True)
     pr.record_round(r2)
     assert pr.data["best_stars"]["0289"] == 3 and pr.data["completed_worlds"] == ["greetings"] and pr.data["rounds_played"] == 2
@@ -200,11 +207,11 @@ def test_worlds_unlock_when_the_previous_one_is_mostly_done(worlds, tmp_path):
     pr = logic.Progress(tmp_path / "p.json")
     assert pr.unlocked(worlds, CFG) == ["greetings"]
     ids = worlds[0].word_ids()
-    pr.data["best_stars"] = {i: 1 for i in ids[:2]}                                 # 2 of 4 = 50% < 70%
+    pr.data["best_stars"] = {i: 1 for i in ids[:6]}                                 # 6 of 10 = 60% < 70%
     assert pr.unlocked(worlds, CFG) == ["greetings"]
-    pr.data["best_stars"] = {i: 1 for i in ids[:3]}                                 # 75% >= 70%
-    assert pr.unlocked(worlds, CFG) == ["greetings", "family"]
-    assert pr.world_completion(worlds[0]) == 0.75
+    pr.data["best_stars"] = {i: 1 for i in ids[:7]}                                 # 70% >= 70%
+    assert pr.unlocked(worlds, CFG) == ["greetings", "relatives"]
+    assert pr.world_completion(worlds[0]) == 0.7
 
 
 def test_a_damaged_progress_file_does_not_crash(tmp_path):

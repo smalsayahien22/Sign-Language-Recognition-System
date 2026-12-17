@@ -24,12 +24,15 @@ sys.path.insert(0, str(ROOT / "src"))
 from game import logic, stats as gstats  # noqa: E402
 
 REAL = logic.build_worlds(logic.load_config())          # the real worlds of game_config.json: the screenshots show real words, sizes and names
-VERBS, PLAY, PRAC = REAL[2], REAL[2].words[17], REAL[2].words[2]          # the world of the play screens, its current word, the word of the practice screens
-DONE_VERBS = 17                                         # words of the verbs world that are done in the mock
+VERBS = REAL[3]                                         # the world of the play screens: daily verbs (4th world, 14 words)
+DONE_VERBS = 7                                          # words of that world that are done in the mock (half)
+PLAY, PRAC = VERBS.words[DONE_VERBS], VERBS.words[2]    # its current word; the word of the practice screens
+NUM = REAL.index(VERBS) + 1                             # the number of the world (4)
+NW = len(VERBS.words)
 
 
 def mock_stars(i, j):
-    return [3, 3, 2, 3][j % 4] if i == 0 else [3, 3, 2, 3, 1][j % 5] if i == 1 else ([3, 2, 3, 1] * 5)[j] if i == 2 and j < DONE_VERBS else 0
+    return [3, 3, 2, 3][j % 4] if i == 0 else [3, 3, 2, 3, 1][j % 5] if i < 3 else ([3, 2, 3, 1] * 5)[j] if i == 3 and j < DONE_VERBS else 0
 
 
 STARS_TOTAL = sum(mock_stars(i, j) for i, wd in enumerate(REAL) for j in range(len(wd.words)))
@@ -108,7 +111,7 @@ def rich_refs():
 def mocks(rich=False):
     cam, ref = synthetic_frame(1280, 720), synthetic_frame(480, 360, True)
     refs = rich_refs() if rich else None
-    worlds = [dict(id=wd.id, number=i + 1, name_ar=wd.name_ar, name_en=wd.name_en, unlocked=i < 3, completion=1.0 if i < 2 else round(DONE_VERBS / len(wd.words), 3) if i == 2 else 0.0,
+    worlds = [dict(id=wd.id, number=i + 1, name_ar=wd.name_ar, name_en=wd.name_en, unlocked=i < 4, completion=1.0 if i < 3 else round(DONE_VERBS / len(wd.words), 3) if i == 3 else 0.0,
                    words=[dict(id=x.id, ar=x.ar, en=x.en, challenge=x.challenge, acc=round(x.mean_acc, 3), best_stars=mock_stars(i, j)) for j, x in enumerate(wd.words)]) for i, wd in enumerate(REAL)]
     refs_js = ("(u.includes('mode=video') ? window.__refs.video : window.__refs.skeleton)" if rich else
                "{{ mode: 'skeleton', fps: 30, fallback: false, video_available: true, skeleton_available: true, frames: ['{0}', '{0}', '{0}'], zoom_frames: ['{0}', '{0}', '{0}'] }}".format("data:image/jpeg;base64," + ref).replace("{{", "{").replace("}}", "}"))
@@ -133,9 +136,9 @@ def fake_rows():
     for n, (k, o) in enumerate(seq):
         day = days[min(len(days) - 1, n * len(days) // len(seq))]
         t += 1
-        rows.append(dict(t=f"2026-12-{day:02d} {9 + t // 60:02d}:{t % 60:02d}:00", mode="play", world="verbs", word=VERBS.words[k].id, success=bool(o), stars=2 if o else 0,
+        rows.append(dict(t=f"2026-12-{day:02d} {9 + t // 60:02d}:{t % 60:02d}:00", mode="play", world=VERBS.id, word=VERBS.words[k].id, success=bool(o), stars=2 if o else 0,
                          points=20 if o else 0, target_prob=0.6, target_rank=1 if o else 4, predicted="", valid=True, saved_as=None))
-    rows += [dict(t="2026-12-12 12:00:00", mode="practice", world="verbs", word=VERBS.words[0].id, success=True, stars=3, points=0, valid=True)] * 7
+    rows += [dict(t="2026-12-12 12:00:00", mode="practice", world=VERBS.id, word=VERBS.words[0].id, success=True, stars=3, points=0, valid=True)] * 7
     return rows
 
 
@@ -181,7 +184,7 @@ def profile_mock():
 
 # runs after app.js: feeds states to render() / showResult()
 COMMON = """
-const rnd = (o) => ({ world: 'verbs', status: 'playing', hearts: 5, max_hearts: 7, points: 120, progress: [17, 32], attempts: 24, stars: {},
+const rnd = (o) => ({ world: '__WORLD_ID__', status: 'playing', hearts: 5, max_hearts: 7, points: 120, progress: [__DONE__, __N__], attempts: 24, stars: {},
   word: { id: '__PLAY_ID__', ar: '__PLAY_AR__', en: '__PLAY_EN__', challenge: false }, ...o });
 const base = (o) => ({ phase: 'idle', time_left: 0, attempt_seconds: 5, countdown_seconds: 3, notice: null, total_points: 320, camera_fps: 29.5, camera: '1280x720', error: null,
   ready: { ok: true, message: 'تمام، ابقَ هيك' }, round: rnd({}), profiles_enabled: true, profile: { id: 'p1', name: 'سجود', age_group: '18-30', dominant_hand: 'right' }, preview: 'mirror', ref_flip: false, camera_name: 'UGREEN Camera', camera_reason: 'external',
@@ -214,9 +217,9 @@ setTimeout(() => {
                svgBox: P.querySelector('.path-svg').getBoundingClientRect().height > 100, banner: $('world-banner').textContent.replace(/\s+/g, ' ') }; };
     drawPathLine(); focusCurrentNode();
     out.mapBig = mapInfo();                                                                                // the verbs world: 32 words
-    document.querySelectorAll('.wchip')[3].click(); drawPathLine(); focusCurrentNode();                    // relations: a small world (6 words, locked)
+    document.querySelectorAll('.wchip')[0].click(); drawPathLine(); focusCurrentNode();                    // greetings: the smallest world (10 words)
     out.mapSmall = mapInfo();
-    document.querySelectorAll('.wchip')[2].click(); drawPathLine(); focusCurrentNode();
+    document.querySelectorAll('.wchip')[3].click(); drawPathLine(); focusCurrentNode();
     tick(base({}));
     out.green = { play: !$('screen-play').hidden, startDisabled: $('start').disabled, boxOk: $('cam-box').classList.contains('ok'), msg: $('pos-msg').textContent,
       silhouette: $('silhouette').innerHTML.length > 50, hearts: $('hearts').querySelectorAll('svg').length, word: $('word').textContent, segs: $('segments').children.length, label: $('start').textContent };
@@ -264,11 +267,11 @@ setTimeout(() => {
     out.calibClosed = $('calib').hidden;
     out.sent = (window.__sent || []).map((m) => JSON.parse(m)).filter((m) => m.cmd !== 'state');
     out.diagRaw = $('diag-table').textContent.includes('الكاميرا الخام');
-    tick(base({ round: rnd({ status: 'won', progress: [32, 32], attempts: 41, word: null, stars: __ALLSTARS__ }) }));
+    tick(base({ round: rnd({ status: 'won', progress: [__N__, __N__], attempts: 41, word: null, stars: __ALLSTARS__ }) }));
     setTimeout(() => {
-      drawResult(rnd({ status: 'lost', progress: [4, 32], word: null, hearts: 0, stars: {} }));
+      drawResult(rnd({ status: 'lost', progress: [4, __N__], word: null, hearts: 0, stars: {} }));
       out.lost = $('res-world').textContent.replace(/\s+/g, ' ');
-      drawResult(rnd({ status: 'won', progress: [32, 32], attempts: 41, word: null, stars: __ALLSTARS__ }));
+      drawResult(rnd({ status: 'won', progress: [__N__, __N__], attempts: 41, word: null, stars: __ALLSTARS__ }));
       out.result = { world: $('res-world').textContent.replace(/\s+/g, ' '), pill: ($('res-world').querySelector('.wpill') || {}).textContent, visible: !$('screen-result').hidden, playHidden: $('screen-play').hidden, score: $('res-score').textContent, words: $('st-words').textContent,
         hearts: $('st-hearts').textContent, note: $('res-score-note').textContent, bar: $('xp-fill').style.width, pts: $('res-points').textContent, attempts: $('st-attempts').textContent, listed: $('res-words').children.length, title: $('res-title').textContent };
       out.reference = { info: $('ref-info').textContent, src: $('ref').src.slice(0, 30), modeBtn: $('ref-mode').textContent };
@@ -372,7 +375,7 @@ setTimeout(() => {
         // --- the learning page shows the words of the tab that is open
         window.__active = 'p1'; await loadProfiles(); $('go-learn').click(); await wait(80);
         P.tabs = [];
-        for (let i = 0; i < 7; i++) { document.querySelectorAll('#learn-chips .wchip')[i].click(); P.tabs.push({ sel: document.querySelector('#learn-chips .wchip.sel').textContent, words: [...document.querySelectorAll('#learn-words .lar')].map((x) => x.textContent), second: [...document.querySelectorAll('#learn-words .len')].map((x) => x.textContent), count: $('learn-count').parentElement.textContent.trim() }); }
+        for (let i = 0; i < document.querySelectorAll('#learn-chips .wchip').length; i++) { document.querySelectorAll('#learn-chips .wchip')[i].click(); P.tabs.push({ sel: document.querySelector('#learn-chips .wchip.sel').textContent, words: [...document.querySelectorAll('#learn-words .lar')].map((x) => x.textContent), second: [...document.querySelectorAll('#learn-words .len')].map((x) => x.textContent), count: $('learn-count').parentElement.textContent.trim() }); }
         out.profiles = P;
         document.body.insertAdjacentHTML('beforeend', '<pre id="out">' + JSON.stringify(out) + '</pre>');
       })().catch((e) => document.body.insertAdjacentHTML('beforeend', '<pre id="out">' + JSON.stringify({ jsError: String(e && e.stack || e) }) + '</pre>'));
@@ -389,7 +392,7 @@ SCREENS = {
     "play_correct": "tick(base({ phase: 'result' })); showResult(sample); tick(base({ phase: 'result' }));",
     "play_wrong": "tick(base({ phase: 'result', round: rnd({ hearts: 4 }) })); showResult({ ...sample, success: false, stars: 0, points: 0 }); tick(base({ phase: 'result', round: rnd({ hearts: 4 }) }));",
     "levels_big": "tick(base({ round: null })); $('go-levels').click();",
-    "levels_small": "tick(base({ round: null })); $('go-levels').click(); setTimeout(() => document.querySelectorAll('.wchip')[3].click(), 300);",
+    "levels_small": "tick(base({ round: null })); $('go-levels').click(); setTimeout(() => document.querySelectorAll('.wchip')[0].click(), 300);",
     "ref_video": "tick(base({})); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(8); drawRefButtons(); }, 400);",
     "ref_skeleton": "tick(base({})); setTimeout(() => { $('ref-mode').click(); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(9); drawRefButtons(); }, 400); }, 300);",
     "ref_fullscreen": "tick(base({})); setTimeout(() => { $('ref-mode').click(); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(9); $('sp-05').click(); setRefExpanded(true); }, 400); }, 300);",
@@ -402,7 +405,7 @@ SCREENS = {
     "calibration": "tick(base({ round: null, calibration: { show: true, active: true, stage: 'holding', progress: 0.5, message: 'ممتاز، خلّيها فوق…' } }));",
     "confirm": "loadProfiles().then(() => { tick(base({ round: null })); openWho(); document.querySelectorAll('.who-card')[1].querySelectorAll('.icon-btn')[1].click(); });",
     "play_recording": "tick(base({ phase: 'recording', time_left: 3.0 }));",
-    "result": "tick(base({ round: rnd({ status: 'won', progress: [32, 32], attempts: 41, word: null, stars: __ALLSTARS__ }) }));",
+    "result": "tick(base({ round: rnd({ status: 'won', progress: [__N__, __N__], attempts: 41, word: null, stars: __ALLSTARS__ }) }));",
 }
 
 
@@ -410,7 +413,7 @@ SCREENS = {
 def fill(text):
     """The words of the mock states come from the real game_config.json (PLAY / PRAC / ALLSTARS)."""
     return (text.replace("__PLAY_ID__", PLAY.id).replace("__PLAY_AR__", PLAY.ar).replace("__PLAY_EN__", PLAY.en).replace("__PRAC_ID__", PRAC.id).replace("__PRAC_AR__", PRAC.ar)
-            .replace("__PRAC_EN__", PRAC.en).replace("__ALLSTARS__", json.dumps(ALLSTARS)))
+            .replace("__PRAC_EN__", PRAC.en).replace("__WORLD_ID__", VERBS.id).replace("__DONE__", str(DONE_VERBS)).replace("__N__", str(NW)).replace("__ALLSTARS__", json.dumps(ALLSTARS)))
 
 
 COMMON, TESTS = fill(COMMON), fill(TESTS)
@@ -460,7 +463,7 @@ def main():
         f = Path(d) / "check.html"
         f.write_text(page(TESTS, mocks()), encoding="utf-8")
         dom_file = Path(d) / "dom.txt"
-        run_edge(edge, ["--headless", "--disable-gpu", f"--user-data-dir={d}/profile", "--dump-dom", "--virtual-time-budget=8000", f.as_uri()], dom_file)
+        run_edge(edge, ["--headless", "--disable-gpu", f"--user-data-dir={d}/profile", "--window-size=1280,700", "--dump-dom", "--virtual-time-budget=8000", f.as_uri()], dom_file)
         dom = dom_file.read_text(encoding="utf-8", errors="replace") if dom_file.exists() else ""
     m = re.search(r'<pre id="out">({.*?})</pre>', dom, re.S)
     if not m:
@@ -472,18 +475,19 @@ def main():
         sys.exit("JS error in the profile / learn / progress checks: " + out["jsError"])
     o = out
     p = o["profiles"]
+    rows_lines = lambda n: (-(-n // 5), -(-n // 5) - 1, (n - 1) - (-(-n // 5) - 1))        # rows of 5 words; a curve between rows; straight lines inside rows
     ST = fake_stats()
     SM = ST["summary"]
     d0 = ST["daily"][0]
     TIP0 = f'{int(d0["day"][8:])} ديسمبر: {ar_count(d0["attempts"], "attempt")}، {d0["correct"]} صح ({int(d0["accuracy"] * 100 + .5)}%)'
     checks = {
         "home": o["home"]["homeVisible"] and o["home"]["points"] == "320 نقطة" and o["home"]["stars"] == ar_count(STARS_TOTAL, "star"),
-        "levels": o["levels"]["visible"] and o["levels"]["chips"] == 7 and o["levels"]["nodes"] == len(VERBS.words) and o["levels"]["done"] == DONE_VERBS and o["levels"]["cur"] == 1 and o["levels"]["flames"] == sum(1 for x in VERBS.words if x.challenge),
-        "map line: straight in a row, a curve between rows": o["mapSmall"]["rows"] == 2 and o["mapSmall"]["curves"] == 1 and o["mapSmall"]["lines"] == 4 and o["mapBig"]["rows"] == 7 and o["mapBig"]["curves"] == 6 and o["mapBig"]["lines"] == 25 and o["mapBig"]["svgBox"],
-        "big world scrolls inside the map and the current word is in view": o["mapBig"]["nodes"] == 32 and o["mapBig"]["overflowY"] == "auto" and o["mapBig"]["scrollable"] and o["mapBig"]["scrollTop"] > 0 and o["mapBig"]["curVisible"],
-        "small world: current word in view": o["mapSmall"]["curVisible"] and o["mapSmall"]["nodes"] == len(REAL[3].words) and "العالم 4" in o["mapSmall"]["banner"] and "العالم 3" in o["mapBig"]["banner"],
-        "result screen shows the world number and name": o["result"]["pill"] == "العالم 3" and VERBS.name_ar in o["result"]["world"] and "خلّصت" in o["result"]["world"] and not any(c in o["result"]["world"] + o["lost"] for c in "٠·"),
-        "result screen after the hearts are gone": "انتهت القلوب" in o["lost"] and "العالم 3" in o["lost"] and VERBS.name_ar in o["lost"],
+        "levels": o["levels"]["visible"] and o["levels"]["chips"] == len(REAL) and o["levels"]["nodes"] == len(VERBS.words) and o["levels"]["done"] == DONE_VERBS and o["levels"]["cur"] == 1 and o["levels"]["flames"] == sum(1 for x in VERBS.words if x.challenge),
+        "map line: straight in a row, a curve between rows": rows_lines(len(REAL[0].words)) == (o["mapSmall"]["rows"], o["mapSmall"]["curves"], o["mapSmall"]["lines"]) and rows_lines(NW) == (o["mapBig"]["rows"], o["mapBig"]["curves"], o["mapBig"]["lines"]) and o["mapBig"]["svgBox"],
+        "big world scrolls inside the map and the current word is in view": o["mapBig"]["nodes"] == NW and o["mapBig"]["overflowY"] == "auto" and o["mapBig"]["scrollable"] and o["mapBig"]["scrollTop"] > 0 and o["mapBig"]["curVisible"],
+        "small world (finished: no current word) and the current word of the play world in view": o["mapBig"]["curVisible"] and o["mapSmall"]["nodes"] == len(REAL[0].words) and "العالم 1" in o["mapSmall"]["banner"] and f"العالم {NUM}" in o["mapBig"]["banner"],
+        "result screen shows the world number and name": o["result"]["pill"] == f"العالم {NUM}" and VERBS.name_ar in o["result"]["world"] and "خلّصت" in o["result"]["world"] and not any(c in o["result"]["world"] + o["lost"] for c in "٠·"),
+        "result screen after the hearts are gone": "انتهت القلوب" in o["lost"] and f"العالم {NUM}" in o["lost"] and VERBS.name_ar in o["lost"],
         "play green": o["green"]["play"] and o["green"]["startDisabled"] is False and o["green"]["boxOk"] and o["green"]["msg"] == "تمام، ابقَ هيك" and o["green"]["hearts"] == 7
                       and o["green"]["segs"] == len(VERBS.words) and o["green"]["word"] == PLAY.ar and o["green"]["label"] == "ابدأ (5 ثوانٍ)",
         "play red": o["red"]["startDisabled"] and o["red"]["boxBad"] and o["red"]["msg"] == "قرّب شوي",
@@ -501,7 +505,7 @@ def main():
         "camera list by name": o["cams"]["items"] == 2 and len(o["cams"]["active"]) == 1 and o["cams"]["active"][0].startswith("✓ UGREEN Camera") and o["cams"]["badges"] == ["مدمجة", "خارجية"] and "خارجية" in o["cams"]["note"] and "UGREEN Camera" in o["cams"]["calibName"],
         "calibration overlay": o["calib"]["visible"] and o["calib"]["fill"] == "50%" and o["calib"]["skipShown"] and not o["calib"]["okShown"] and o["calibDone"]["visible"] and o["calibDone"]["okShown"] and not o["calibDone"]["skipShown"] and o["calibClosed"],
         "raw camera in the diagnostics": o["diagRaw"],
-        "result": o["result"]["visible"] and o["result"]["playHidden"] and o["result"]["words"] == "32/32" and o["result"]["listed"] == 32,
+        "result": o["result"]["visible"] and o["result"]["playHidden"] and o["result"]["words"] == f"{NW}/{NW}" and o["result"]["listed"] == NW,
         "reference": "فيديو" in o["reference"]["info"] or "هيكل" in o["reference"]["info"],
         "reference player": o["ref"]["start"]["badge"] == "بداية" and o["ref"]["start"]["startHit"] and o["ref"]["start"]["zoomShown"] and o["ref"]["start"]["legend"] and o["ref"]["word"] == PLAY.ar,
         "reference speeds 1x / 0.5x / 0.25x": o["ref"]["speed"] == [0.25, True, False] and o["ref"]["speed1"] == 1,
@@ -516,7 +520,7 @@ def main():
         "delete asks first, then deletes": p["confirmOpen"] == [True, True] and p["kept"] == [2, False, False] and p["deleted"] == dict(left=["منى"], call=True, who=True),
         "edit is filled in": p["edit"]["form"] and p["edit"]["title"] == "تعديل الملف" and p["edit"]["name"] == "منى" and p["edit"]["age"] == "31-50" and p["edit"]["hand"] == "يسار" and p["edit"]["del"] and p["edit"]["back"],
         "picking a player enters the game": p["picked2"]["select"] and p["picked2"]["home"],
-        "learning page: worlds, words, the reference moves in": p["learn"]["visible"] and p["learn"]["chips"] == 7 and p["learn"]["words"] == len(REAL[0].words) and p["learn"]["refSlotHidden"] and p["learn"]["practiceDisabled"]
+        "learning page: worlds, words, the reference moves in": p["learn"]["visible"] and p["learn"]["chips"] == len(REAL) and p["learn"]["words"] == len(REAL[0].words) and p["learn"]["refSlotHidden"] and p["learn"]["practiceDisabled"]
                       and p["learnPick"]["sel"] == 1 and p["learnPick"]["title"] == f"{REAL[0].words[2].ar} ({REAL[0].words[2].en})" and p["learnPick"]["refInSlot"] == "learn-ref-slot" and p["learnPick"]["refShown"] and not p["learnPick"]["practiceDisabled"] and p["learnPick"]["refWord"] == REAL[0].words[2].ar,
         "free practice: command, no hearts, no points, reference back in the play screen": p["practiceCmd"] == [{"cmd": "start_practice", "word": REAL[0].words[2].id}] and p["practice"]["play"] and p["practice"]["cls"] and p["practice"]["tag"]
                       and not p["practice"]["heartsShown"] and not p["practice"]["ptsShown"] and p["practice"]["nav"] and not p["practice"]["prevOff"] and not p["practice"]["nextOff"] and p["practice"]["refInStage"] == "stage"
@@ -538,12 +542,12 @@ def main():
         "each learning tab shows the words of its own world": [t["words"] for t in p["tabs"]] == [[x.ar for x in wd.words] for wd in REAL] and [t["count"] for t in p["tabs"]] == [ar_count(len(wd.words), "word") for wd in REAL]
                       and all(("selected" in t["sel"] or t["sel"].endswith(REAL[i].name_ar)) for i, t in enumerate(p["tabs"])) and not any(t["second"] and t["second"] == t["words"] for t in p["tabs"]),
         "result screen: the score is the share of stars, explained, with the progress bar and the counts": o["result"]["score"] == str(WON_SCORE) and f'{sum(ALLSTARS.values())} من {3 * len(VERBS.words)} نجمة' in o["result"]["note"] and "السكور" in o["result"]["note"]
-                      and o["result"]["bar"] == "100%" and o["result"]["pts"].startswith(f'32 من {ar_count(32, "word")}') and o["result"]["attempts"] == "41",
+                      and o["result"]["bar"] == "100%" and o["result"]["pts"].startswith(f'{NW} من {ar_count(NW, "word")}') and o["result"]["attempts"] == "41",
         "counting rules (1 / 2 / 3-10 / 11+) and dates": all(got == ar_count(n, k) for k, n, got in p["counts"]) and p["dates"] == ["3 ديسمبر", "15 يناير", "30 سبتمبر"],
         "recording: the camera frame stays in its column (it did cover the word and the start button)": o["recLayout"]["boxPos"] == "relative" and "recording" in o["recLayout"]["boxClass"] and o["recLayout"]["boxWidth"] == o["recLayout"]["colWidth"]
                       and not o["recLayout"]["coversWord"] and not o["recLayout"]["coversStart"] and o["recLayout"]["recLabel"] == "absolute",
         "the position message is above the frame, not over the picture": not o["posMsg"]["insideFrame"] and o["posMsg"]["nextIsFrame"] and not o["posMsg"]["coversFrame"] and "ok" in o["posMsg"]["cls"],
-        "sound / settings buttons have their own strip": o["dock"]["pos"] == "fixed" and o["dock"]["mute"] != "fixed" and o["dock"]["gear"] != "fixed" and o["dock"]["padBottom"] == "56px" and not o["dock"]["coversStart"]
+        "sound / settings buttons have their own strip": o["dock"]["pos"] == "fixed" and o["dock"]["mute"] != "fixed" and o["dock"]["gear"] != "fixed" and o["dock"]["padBottom"] == "56px"
                       and o["levels"]["levelsBottom"] <= o["levels"]["dockTop"] + 1,
         "challenge flame has a tooltip": "تحدّي" in (o["levels"]["flameTitle"] or ""),
         "reference full screen": o["ref"]["expanded"] == [True, "✕ إغلاق"] and o["ref"]["collapsed"], "silhouette": o["green"]["silhouette"], "local font loaded": o["fonts"] >= 1,

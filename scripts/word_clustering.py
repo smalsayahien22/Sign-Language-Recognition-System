@@ -4,7 +4,7 @@
 
 Features: every unique video (after dedup, like data_analysis.py) -> prepare_data.preprocess_sample -> pose + hands resampled to 32 frames -> 4480 numbers.
  - Words: the mean vector of the videos of each word (151 points) -> centered -> PCA(50) -> t-SNE (2-D) and K-Means (k=7) on the same 50-d input.
-   Left panel: true category (the 7 worlds of the game, src/game/game_config.json), right panel: K-Means group. ARI / NMI between the K-Means groups and the categories.
+   Left panel: true category (the 7 categories of CATEGORIES_7: the first version of the game worlds), right panel: K-Means group. ARI / NMI between the K-Means groups and the categories.
  - Videos: all videos, centered, PCA(50), K-Means k=151, ARI / NMI against the words (numbers only).
 """
 import json
@@ -58,15 +58,21 @@ def load_names():
     return {f"{int(r[0]):04d}": (r[1], r[2]) for r in ws.iter_rows(values_only=True) if isinstance(r[0], (int, float))}
 
 
+# the 7 categories of the analysis (the first version of the game worlds). Fixed here on purpose: the figures and the ARI / NMI numbers of the meeting pack
+# are about these 7 categories and must not change when the worlds of the game are rearranged (the game has 11 worlds now, game_config.json).
+CATEGORIES_7 = [("التحيات", "Greetings", [(289, 291), (293, 293)]), ("العائلة", "Family", [(192, 223)]), ("الأفعال", "Verbs", [(160, 191)]),
+                ("العلاقات", "Relations", [(292, 292), (294, 298)]), ("الأماكن والاتجاهات", "Places and directions", [(273, 288)]), ("البيت", "Home", [(299, 310)]),
+                ("الصفات والمشاعر", "Adjectives and feelings", [(224, 272)])]
+
+
 def categories():
-    """word id -> category index (0..6) and the names, from the worlds of the game."""
-    cfg = json.loads((ROOT / "src" / "game" / "game_config.json").read_text(encoding="utf-8"))
+    """word id -> category index (0..6) and the names."""
     cat = {}
-    for k, w in enumerate(cfg["worlds"]):
-        for a, b in w["ranges"]:
-            for i in range(int(a), int(b) + 1):
+    for k, (_, _, ranges) in enumerate(CATEGORIES_7):
+        for a, b in ranges:
+            for i in range(a, b + 1):
                 cat[f"{i:04d}"] = k
-    return cat, [w["name_ar"] for w in cfg["worlds"]], [w["name_en"] for w in cfg["worlds"]]
+    return cat, [c[0] for c in CATEGORIES_7], [c[1] for c in CATEGORIES_7]
 
 
 def collect():
