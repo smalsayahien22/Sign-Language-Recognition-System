@@ -126,13 +126,34 @@
     </div>
     <div class="stage">
       <!-- المرجع -->
-      <section class="ref-card">
-        <span class="card-title">شوف وقلّد</span>
-        <div class="ref-box"><img id="ref" alt="الإشارة المرجعية"></div>
+      <section id="ref-card" class="ref-card">
+        <div class="ref-head">
+          <span class="card-title">شوف وقلّد</span>
+          <span id="ref-word" class="ref-word"></span>
+          <button id="ref-full" class="btn3d btn-ink small-btn ref-full-btn" title="تكبير المرجع لملء الشاشة (Esc للخروج)" aria-label="تكبير المرجع">⛶ تكبير</button>
+        </div>
+        <div id="ref-box" class="ref-box">
+          <img id="ref" alt="الإشارة المرجعية">
+          <div id="ref-zoombox" class="ref-zoombox" hidden><img id="ref-zoom" alt="تقريب على اليدين"><span class="zoom-tag">تقريب اليدين</span></div>
+          <div id="ref-legend" class="ref-legend" hidden><i class="lg lg-r"></i>اليد اليمنى <i class="lg lg-l"></i>اليد اليسرى</div>
+          <div id="ref-badge" class="ref-badge" hidden></div>
+        </div>
+        <div class="ref-timeline" aria-label="شريط الإشارة">
+          <span id="ref-start" class="tl-mark">بداية</span>
+          <div id="ref-bar" class="ref-bar" role="slider" aria-label="موضع الإشارة" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0"><div id="ref-fill" class="ref-fill"></div></div>
+          <span id="ref-end" class="tl-mark">نهاية</span>
+        </div>
         <div id="ref-info" class="ref-info"></div>
         <div class="ref-controls">
-          <button id="ref-restart" class="btn3d btn-ink small-btn">إعادة</button>
-          <button id="ref-slow" class="btn3d btn-white small-btn">أبطأ ×0.5</button>
+          <div class="seg ref-speed" role="group" aria-label="السرعة">
+            <button id="sp-1" class="btn3d seg-btn on">عادي</button>
+            <button id="sp-05" class="btn3d seg-btn">0.5×</button>
+            <button id="sp-025" class="btn3d seg-btn">0.25×</button>
+          </div>
+          <button id="ref-play" class="btn3d btn-ink small-btn">⏸ إيقاف</button>
+          <button id="ref-restart" class="btn3d btn-ink small-btn">↺ إعادة</button>
+          <button id="ref-loop" class="btn3d btn-white small-btn on">🔁 تكرار</button>
+          <button id="ref-zoomtoggle" class="btn3d btn-white small-btn on">🔍 تقريب اليدين</button>
           <button id="ref-mode" class="btn3d btn-white small-btn">الهيكل بدل الفيديو</button>
         </div>
       </section>

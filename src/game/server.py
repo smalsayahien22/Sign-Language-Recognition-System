@@ -109,7 +109,7 @@ class Engine:
     def reference(self):
         if self._reference is None:
             from game import reference
-            self._reference = reference.ReferenceStore()
+            self._reference = reference.ReferenceStore(dataset_view=self.calib_cfg.get("dataset_view", "mirrored"))
         return self._reference
 
     # ------------------------------------------------------------------ commands (called from the page handler)
@@ -712,7 +712,8 @@ def create_app(engine):
         info = engine.reference.info(word)
         return dict(word=word, mode=r["mode"], fps=r["fps"], fallback=r["fallback"], reason=r["reason"],
                     video_available=info["video_available"], skeleton_available=info["skeleton_available"],
-                    frames=[base64.b64encode(f).decode() for f in r["frames"]])
+                    frames=[base64.b64encode(f).decode() for f in r["frames"]],
+                    zoom_frames=[base64.b64encode(f).decode() for f in r.get("zoom_frames", [])])
 
     @app.websocket("/ws")
     async def ws(sock: WebSocket):

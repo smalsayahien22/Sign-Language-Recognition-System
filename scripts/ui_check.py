@@ -42,18 +42,65 @@ def synthetic_frame(w, h, skeleton_only=False):
     return base64.b64encode(buf.getvalue()).decode()
 
 
-def mocks():
+def synthetic_video(n=14, W=960, H=540):
+    """A cartoon 'video' of a signer (no real person, no real face): green backdrop, a blurred head, a moving arm and hand; plus the hands inset frames."""
+    import cv2
+    import numpy as np
+    frames, zooms = [], []
+    for i in range(n):
+        t = i / (n - 1)
+        img = np.zeros((H, W, 3), np.uint8)
+        img[:] = (120 + 25 * np.linspace(0, 1, W)[None, :, None]).astype(np.uint8) * np.array([0.6, 1.0, 0.5], np.float32)
+        cv2.rectangle(img, (560, 300), (780, 540), (200, 160, 130), -1)                        # body (shirt)
+        cv2.circle(img, (670, 230), 55, (150, 175, 215), -1)                                    # head ...
+        x0, y0, x1, y1 = 600, 170, 740, 290
+        img[y0:y1, x0:x1] = cv2.GaussianBlur(img[y0:y1, x0:x1], (0, 0), 18)                      # ... blurred like the real reference
+        hand = (int(560 - 120 * t), int(360 - 70 * np.sin(np.pi * t)))
+        cv2.line(img, (585, 330), hand, (150, 175, 215), 26, cv2.LINE_AA)                        # the moving arm
+        cv2.circle(img, hand, 26, (140, 165, 205), -1, cv2.LINE_AA)
+        for k in range(4):
+            cv2.line(img, (hand[0] - 14 + 9 * k, hand[1] - 18), (hand[0] - 20 + 12 * k, hand[1] - 52), (140, 165, 205), 9, cv2.LINE_AA)
+        frames.append(img)
+        cw, ch = 280, 210
+        cx0, cy0 = int(np.clip(hand[0] - cw // 2, 0, W - cw)), int(np.clip(hand[1] - ch // 2 - 20, 0, H - ch))
+        zooms.append(cv2.resize(img[cy0:cy0 + ch, cx0:cx0 + cw], (400, 300), interpolation=cv2.INTER_CUBIC))
+    enc = lambda a: base64.b64encode(cv2.imencode(".jpg", a, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()).decode()
+    return [enc(f) for f in frames], [enc(z) for z in zooms]
+
+
+def rich_refs():
+    """The reference as the page gets it: the skeleton drawn by the REAL renderer from the keypoints of a dataset clip (numbers only, no face),
+    and a cartoon video. For the screenshots."""
+    sys.path.insert(0, str(ROOT / "src"))
+    import prepare_data as pp
+    from game import reference
+    clips = json.loads((ROOT / "src" / "game" / "reference_clips.json").read_text(encoding="utf-8"))
+    f = pp.feat_path(clips["0288"])
+    smp = pp.preprocess_sample(f)
+    skel = reference.draw_skeleton_frames(smp, mirror=False)[::2]
+    skz = reference.draw_skeleton_frames(smp, mirror=False, zoom=True)[::2]
+    b64 = lambda L: [base64.b64encode(x).decode() for x in L]
+    vf, vz = synthetic_video()
+    return dict(skeleton=dict(mode="skeleton", fps=15, fallback=False, video_available=True, skeleton_available=True, frames=b64(skel), zoom_frames=b64(skz)),
+                video=dict(mode="video", fps=15, fallback=False, video_available=True, skeleton_available=True, frames=vf, zoom_frames=vz))
+
+
+def mocks(rich=False):
     cam, ref = synthetic_frame(1280, 720), synthetic_frame(480, 360, True)
+    refs = rich_refs() if rich else None
     worlds = [dict(id=f"w{i}", name_ar=n, name_en=n, unlocked=i < 4, completion=1.0 if i < 2 else 0.4 if i == 2 else 0.0,
                    words=[dict(id=f"{i}{j}", ar=w, en=w, challenge=j in (3, 7), acc=.7, best_stars=([3, 2, 3, 1] + [0] * 6)[j] if i == 2 else 3 if i < 2 else 0)
                           for j, w in enumerate(WORDS)]) for i, n in enumerate(WORLD_NAMES)]
+    refs_js = ("(u.includes('mode=video') ? window.__refs.video : window.__refs.skeleton)" if rich else
+               "{{ mode: 'skeleton', fps: 30, fallback: false, video_available: true, skeleton_available: true, frames: ['{0}', '{0}', '{0}'], zoom_frames: ['{0}', '{0}', '{0}'] }}".format(ref).replace("{{", "{").replace("}}", "}"))
     return f"""<script>
 class FakeWS {{ constructor() {{ this.readyState = 1; setTimeout(() => this.onopen && this.onopen(), 0); }} send(m) {{ (window.__sent = window.__sent || []).push(m); }} }}
 window.WebSocket = FakeWS;
 window.__cam = "{cam}";
+window.__refs = {json.dumps(refs) if rich else "null"};
 window.fetch = async (u) => ({{ json: async () => (u.includes('/api/config') ? {{ silhouette: {{ cx: .5, cy: .55, shoulder_width_h: .24, nose_dx_sw: 0, nose_dy_sw: -.45 }} }}
   : u.includes('/api/worlds') ? {json.dumps(worlds, ensure_ascii=False)}
-  : {{ mode: 'skeleton', fps: 30, fallback: false, video_available: true, skeleton_available: true, frames: ['{ref}', '{ref}'] }}) }});
+  : {refs_js}) }});
 </script>"""
 
 
@@ -127,6 +174,25 @@ setTimeout(() => {
       out.result = { visible: !$('screen-result').hidden, playHidden: $('screen-play').hidden, score: $('res-score').textContent, words: $('st-words').textContent,
         hearts: $('st-hearts').textContent, listed: $('res-words').children.length, title: $('res-title').textContent };
       out.reference = { info: $('ref-info').textContent, src: $('ref').src.slice(0, 30), modeBtn: $('ref-mode').textContent };
+      show('play'); $('ref-restart').click();                                   // the player screen is hidden at this point of the check: show it (the bar needs a size)
+      const R = {};
+      R.start = { badge: $('ref-badge').textContent, startHit: $('ref-start').classList.contains('hit'), zoomShown: !$('ref-zoombox').hidden, legend: !$('ref-legend').hidden };
+      $('sp-025').click(); R.speed = [ref.speed, $('sp-025').classList.contains('on'), $('sp-1').classList.contains('on')];
+      $('sp-1').click(); R.speed1 = ref.speed;
+      $('ref-play').click(); R.paused = [ref.playing, $('ref-play').textContent];
+      const bar = $('ref-bar').getBoundingClientRect();
+      $('ref-bar').dispatchEvent(new MouseEvent('click', { clientX: bar.left + 1, bubbles: true }));         // the left end of the bar = the end of the sign (RTL)
+      R.seekEnd = [ref.i, $('ref-badge').textContent, $('ref-end').classList.contains('hit'), $('ref-fill').style.width];
+      $('ref-bar').dispatchEvent(new MouseEvent('click', { clientX: bar.right - 1, bubbles: true }));
+      R.seekStart = [ref.i, $('ref-badge').textContent];
+      $('ref-play').click(); R.played = [ref.playing, $('ref-play').textContent];
+      $('ref-restart').click(); R.restart = [ref.i, ref.playing];
+      $('ref-loop').click(); R.loopOff = [ref.loop, $('ref-loop').classList.contains('on')]; $('ref-loop').click();
+      $('ref-zoomtoggle').click(); R.zoomOff = $('ref-zoombox').hidden; $('ref-zoomtoggle').click(); R.zoomOn = !$('ref-zoombox').hidden;
+      $('ref-full').click(); R.expanded = [$('ref-card').classList.contains('ref-expanded'), $('ref-full').textContent];
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); R.collapsed = !$('ref-card').classList.contains('ref-expanded');
+      R.word = $('ref-word').textContent;
+      out.ref = R;
       out.fonts = [...document.fonts].filter((f) => f.status === 'loaded').length;
       document.body.insertAdjacentHTML('beforeend', '<pre id="out">' + JSON.stringify(out) + '</pre>');
     }, 3000);
@@ -141,6 +207,9 @@ SCREENS = {
     "play_countdown": "tick(base({ phase: 'countdown', time_left: 2.3 }));",
     "play_correct": "tick(base({ phase: 'result' })); showResult(sample); tick(base({ phase: 'result' }));",
     "play_wrong": "tick(base({ phase: 'result', round: rnd({ hearts: 4 }) })); showResult({ ...sample, success: false, stars: 0, points: 0 }); tick(base({ phase: 'result', round: rnd({ hearts: 4 }) }));",
+    "ref_video": "tick(base({})); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(8); drawRefButtons(); }, 400);",
+    "ref_skeleton": "tick(base({})); setTimeout(() => { $('ref-mode').click(); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(9); drawRefButtons(); }, 400); }, 300);",
+    "ref_fullscreen": "tick(base({})); setTimeout(() => { $('ref-mode').click(); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(9); $('sp-05').click(); setRefExpanded(true); }, 400); }, 300);",
     "result": "tick(base({ round: rnd({ status: 'won', progress: [10, 10], word: null, stars: Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['2' + i, 3 - (i % 3)])) }) }));",
 }
 
@@ -174,7 +243,7 @@ def screenshots(edge):
         tests = COMMON + "setTimeout(() => {" + script + "}, 500);"
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "s.html"
-            f.write_text(page(tests, mocks()), encoding="utf-8")
+            f.write_text(page(tests, mocks(rich=name.startswith("ref_"))), encoding="utf-8")
             out = SHOTS / f"{name}.png"
             run_edge(edge, ["--headless", "--disable-gpu", f"--user-data-dir={d}/profile", "--hide-scrollbars", "--window-size=1280,860",
                             "--virtual-time-budget=6000" if name == "result" else "--virtual-time-budget=2500", f"--screenshot={out}", f.as_uri()])
@@ -218,7 +287,13 @@ def main():
         "calibration overlay": o["calib"]["visible"] and o["calib"]["fill"] == "50%" and o["calib"]["skipShown"] and not o["calib"]["okShown"] and o["calibDone"]["visible"] and o["calibDone"]["okShown"] and not o["calibDone"]["skipShown"] and o["calibClosed"],
         "raw camera in the diagnostics": o["diagRaw"],
         "result": o["result"]["visible"] and o["result"]["playHidden"] and o["result"]["words"] == "10/10" and o["result"]["listed"] == 10,
-        "reference": "فيديو" in o["reference"]["info"] or "هيكل" in o["reference"]["info"], "silhouette": o["green"]["silhouette"], "local font loaded": o["fonts"] >= 1,
+        "reference": "فيديو" in o["reference"]["info"] or "هيكل" in o["reference"]["info"],
+        "reference player": o["ref"]["start"]["badge"] == "بداية" and o["ref"]["start"]["startHit"] and o["ref"]["start"]["zoomShown"] and o["ref"]["start"]["legend"] and o["ref"]["word"] == "يسمع",
+        "reference speeds 1x / 0.5x / 0.25x": o["ref"]["speed"] == [0.25, True, False] and o["ref"]["speed1"] == 1,
+        "reference pause / play / restart / loop": o["ref"]["paused"] == [False, "▶ شغّل"] and o["ref"]["played"][0] is True and o["ref"]["restart"] == [0, True] and o["ref"]["loopOff"] == [False, False],
+        "reference timeline start and end marks": o["ref"]["seekEnd"] == [2, "نهاية", True, "100%"] and o["ref"]["seekStart"] == [0, "بداية"],
+        "reference hands inset toggle": o["ref"]["zoomOff"] is True and o["ref"]["zoomOn"] is True,
+        "reference full screen": o["ref"]["expanded"] == [True, "✕ إغلاق"] and o["ref"]["collapsed"], "silhouette": o["green"]["silhouette"], "local font loaded": o["fonts"] >= 1,
     }
     for k, v in checks.items():
         print(("ok     " if v else "FAILED "), k)

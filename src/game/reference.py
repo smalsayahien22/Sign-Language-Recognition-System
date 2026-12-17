@@ -26,7 +26,11 @@ import prepare_data as pp  # noqa: E402
 CLIPS = HERE / "reference_clips.json"
 PACK_DIR = HERE.parent.parent / "game_data" / "reference_skeletons"
 FACE_MODEL = HERE.parent.parent / "models" / "blaze_face_short_range.tflite"
-WIDTH = 360
+WIDTH = 960                 # width of the shown picture (the source clips are 1920x1080, about 5 Mbit/s: they are NOT the weak point, the old 360 px / JPEG 78 was)
+JPEG_QUALITY = 90
+ZOOM_W, ZOOM_H = 400, 300   # the hands inset
+# colours (BGR) of the skeleton: dark background, the signer's RIGHT hand yellow, the LEFT hand cyan, the body light
+BG, BODY, HEAD, RIGHT_HAND, LEFT_HAND = (45, 22, 22), (215, 190, 170), (170, 150, 135), (60, 201, 255), (208, 242, 124)
 
 
 class FaceNotFound(RuntimeError):
@@ -100,38 +104,100 @@ class FaceBlur:
         return frame
 
 
-def _jpeg(img):
-    ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 78])
+def _jpeg(img, quality=JPEG_QUALITY):
+    ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, quality])
     return buf.tobytes()
 
 
-def draw_skeleton_frames(s, width=WIDTH, height=270, scale=62.0, mirror=True):
-    """Frames of a moving skeleton from preprocess_sample() output (coordinates in shoulder widths), mirrored (or not: mirror=False)."""
-    out = []
-    origin = np.array([width / 2, height * 0.42])
-    for t in range(len(s["pose"])):
-        img = np.full((height, width, 3), 32, np.uint8)
-        sx = -1.0 if mirror else 1.0
-        pt = lambda xy: tuple((origin + np.array([sx * xy[0], xy[1]]) * scale).astype(int))       # mirrored x
-        P = s["pose"][t]
-        for a, b in ld.POSE_EDGES:
-            cv2.line(img, pt(P[a]), pt(P[b]), (200, 200, 0), 3)
-        cv2.ellipse(img, pt(P[0]), (int(0.21 * scale), int(0.28 * scale)), 0, 0, 360, (150, 150, 150), 2)     # head outline
+def _dominant(centers):
+    """index of the hand (0 / 1) that travels more over the clip; centers (T, 2, 2) with NaN where a hand is missing"""
+    path = [np.nansum(np.abs(np.diff(centers[:, k, :], axis=0))) for k in (0, 1)]
+    return int(np.argmax(path))
+
+
+def hand_centers(s, smooth=0.35):
+    """Per frame (centre x, centre y, half-height of the crop) of the hands inset, in shoulder widths, smoothed so the view glides.
+    Both hands when they fit in one crop (half-height <= 0.95), else the hand that moves more over the clip (the fingers of ONE hand are what the
+    player must copy; two hands far apart cannot be magnified together). No detected hand: the pose wrists, half-height 0.8."""
+    T = len(s["pose"])
+    ctr = np.full((T, 2, 2), np.nan, np.float32)
+    for t in range(T):
         for k in range(2):
             if s["hand_mask"][t, k]:
-                H = s["hands"][t, k]
-                col = (0, 200, 255) if k == 0 else (80, 255, 80)
-                for a, b in ld.HAND_EDGES:
-                    cv2.line(img, pt(H[a]), pt(H[b]), col, 2)
-                for j in range(21):
-                    cv2.circle(img, pt(H[j]), 2, (255, 255, 255), -1)
-        out.append(_jpeg(img))
+                P = s["hands"][t, k, :, :2]
+                ctr[t, k] = (P.min(0) + P.max(0)) / 2
+    dom = _dominant(ctr) if np.isfinite(ctr).any() else 0
+    out, prev = np.zeros((T, 3), np.float32), None
+    for t in range(T):
+        pts = [s["hands"][t, k, :, :2] for k in range(2) if s["hand_mask"][t, k]]
+        if not pts:
+            P = s["pose"][t, [5, 6], :2]
+            c, half = (P.min(0) + P.max(0)) / 2, 0.8
+        else:
+            def box(P):
+                lo, hi = P.min(0), P.max(0)
+                return (lo + hi) / 2, max((hi[0] - lo[0]) * 0.75, hi[1] - lo[1]) * 1.35 / 2
+            c, half = box(np.concatenate(pts))
+            if half > 0.95 and len(pts) == 2:                                  # far apart: follow the hand that moves more
+                c, half = box(s["hands"][t, dom, :, :2])
+            half = float(np.clip(half, 0.35, 0.95))
+        cur = np.array([c[0], c[1], half], np.float32)
+        prev = cur if prev is None else (1 - smooth) * prev + smooth * cur
+        out[t] = prev
+    return out
+
+
+def _render_skeleton(s, t, width, height, origin, scale, mirror, right_slot, thick=1.0, body=True):
+    """One frame of the skeleton (dark background, wide lines, all the finger bones, the two hands in two colours)."""
+    img = np.full((height, width, 3), BG, np.uint8)
+    sx = -1.0 if mirror else 1.0
+    pt = lambda xy: tuple(int(v) for v in (origin + np.array([sx * xy[0], xy[1]]) * scale))
+    P = s["pose"][t]
+    if body:
+        for a, b in ld.POSE_EDGES:
+            cv2.line(img, pt(P[a]), pt(P[b]), BODY, max(int(round(7 * thick)), 2), cv2.LINE_AA)
+        for k in (1, 2, 3, 4, 5, 6):
+            cv2.circle(img, pt(P[k]), max(int(round(8 * thick)), 3), BODY, -1, cv2.LINE_AA)
+        cv2.ellipse(img, pt(P[0]), (int(0.21 * scale), int(0.28 * scale)), 0, 0, 360, HEAD, max(int(round(3 * thick)), 2), cv2.LINE_AA)    # head outline
+    else:
+        for a, b in ((3, 5), (4, 6)):                             # the forearms
+            cv2.line(img, pt(P[a]), pt(P[b]), BODY, max(int(round(7 * thick)), 2), cv2.LINE_AA)
+    for k in range(2):
+        if s["hand_mask"][t, k]:
+            H = s["hands"][t, k]
+            col = RIGHT_HAND if k == right_slot else LEFT_HAND
+            for a, b in ld.HAND_EDGES:
+                cv2.line(img, pt(H[a]), pt(H[b]), col, max(int(round(5 * thick)), 2), cv2.LINE_AA)
+            for j in range(21):
+                tip = j in (4, 8, 12, 16, 20)
+                cv2.circle(img, pt(H[j]), max(int(round((7 if tip else 5) * thick)), 2), (255, 255, 255) if tip else col, -1, cv2.LINE_AA)
+    return img
+
+
+def draw_skeleton_frames(s, width=WIDTH, height=540, scale=200.0, mirror=True, right_slot=0, zoom=False):
+    """Frames of a moving skeleton from preprocess_sample() output (coordinates in shoulder widths), mirrored (or not: mirror=False).
+    right_slot: the pose slot of the signer's RIGHT hand (yellow; the other hand is cyan): 0 for a mirrored dataset (calibration.dataset_view).
+    zoom=True: the frames of the hands inset instead: the view follows the hands, magnified."""
+    out = []
+    if not zoom:
+        origin = np.array([width / 2, height * 0.36])
+        for t in range(len(s["pose"])):
+            out.append(_jpeg(_render_skeleton(s, t, width, height, origin, scale, mirror, right_slot)))
+        return out
+    cen = hand_centers(s)
+    sx = -1.0 if mirror else 1.0
+    for t in range(len(s["pose"])):
+        c, half = cen[t, :2], float(cen[t, 2])
+        z = (ZOOM_H / 2) / half                                  # the box half-size maps to half the inset height
+        origin = np.array([ZOOM_W / 2, ZOOM_H / 2]) - np.array([sx * c[0], c[1]]) * z
+        out.append(_jpeg(_render_skeleton(s, t, ZOOM_W, ZOOM_H, origin, z, mirror, right_slot, thick=0.8, body=False)))
     return out
 
 
 class ReferenceStore:
-    def __init__(self, clips=CLIPS, width=WIDTH, pack_dir=PACK_DIR):
+    def __init__(self, clips=CLIPS, width=WIDTH, pack_dir=PACK_DIR, dataset_view="mirrored"):
         self.pack_dir = Path(pack_dir)
+        self.right_slot = 0 if dataset_view == "mirrored" else 1          # the pose slot of the signer's RIGHT hand (calibration.dataset_view)
         self.clips = json.loads(Path(clips).read_text(encoding="utf-8")) if Path(clips).exists() else {}
         self.width, self.cache, self.lock, self._blur = width, {}, threading.Lock(), None
 
@@ -164,6 +230,53 @@ class ReferenceStore:
         return dict(word=word, clip=self.clips.get(word), video_available=self.video_path(word) is not None,
                     skeleton_available=self.features_path(word) is not None or self.pack_path(word) is not None)
 
+    def _video_hand_boxes(self, word, n, W, H):
+        """Per video frame the crop box (x0, y0, x1, y1) around the hands, 4:3, smoothed, from the features file of the same clip (image coordinates).
+        None when the features file is not there (a teammate's computer: there the video is not there either)."""
+        fp = self.features_path(word)
+        if fp is None:
+            return None
+        with np.load(fp) as z:
+            hands, found, pose = z["hands"], np.asarray(z["hand_found"], bool), z["pose"]
+        T = len(hands)
+        dom_path = [0.0, 0.0]
+        prevc = [None, None]
+        for t in range(T):
+            for k in range(2):
+                if found[t, k]:
+                    c = hands[t, k, :, :2].mean(0) * (W, H)
+                    if prevc[k] is not None:
+                        dom_path[k] += float(np.abs(c - prevc[k]).sum())
+                    prevc[k] = c
+        dom = int(np.argmax(dom_path))
+        out, prev = [], None
+
+        def box(P):
+            lo, hi = P.min(0), P.max(0)
+            return (lo + hi) / 2, max((hi[0] - lo[0]) * (ZOOM_H / ZOOM_W), hi[1] - lo[1])
+
+        for i in range(n):
+            t = int(round(i * (T - 1) / max(n - 1, 1)))
+            hs = [hands[t, k, :, :2] * (W, H) for k in range(2) if found[t, k]]
+            if hs:
+                c, size = box(np.concatenate(hs))
+                ch = size * 1.5
+                if ch > 0.50 * H and len(hs) == 2:                      # far apart: follow the hand that moves more, magnified more
+                    c, size = box(hands[t, dom, :, :2] * (W, H)) if found[t, dom] else box(hs[0])
+                    ch = size * 2.6
+                cur = np.array([c[0], c[1], float(np.clip(ch, 0.22 * H, 0.50 * H))])
+            else:
+                wr = pose[t, [5, 6], :2][pose[t, [5, 6], 3] >= 0.3] * (W, H)
+                cur = prev if len(wr) == 0 and prev is not None else (
+                    np.array([W / 2, H * 0.55, 0.40 * H]) if len(wr) == 0 else np.array([wr.mean(0)[0], wr.mean(0)[1], 0.40 * H]))
+            prev = cur if prev is None else 0.65 * prev + 0.35 * cur
+            cx, cy, ch = prev
+            cw = ch * ZOOM_W / ZOOM_H
+            x0 = float(np.clip(cx - cw / 2, 0, max(W - cw, 0)))
+            y0 = float(np.clip(cy - ch / 2, 0, max(H - ch, 0)))
+            out.append((int(x0), int(y0), int(min(x0 + cw, W)), int(min(y0 + ch, H))))
+        return out
+
     def _video_frames(self, word, mirror=True):
         cap = cv2.VideoCapture(str(self.video_path(word)))
         fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
@@ -179,14 +292,19 @@ class ReferenceStore:
         if self._blur is None:
             self._blur = FaceBlur()
         boxes = self._blur.boxes(frames)
-        out = []
-        for f, b in zip(frames, boxes):
-            f = FaceBlur.blur(f, b)
+        h, w = frames[0].shape[:2]
+        zoom_boxes = self._video_hand_boxes(word, len(frames), w, h)
+        out, zoom = [], []
+        for i, (f, b) in enumerate(zip(frames, boxes)):
+            f = FaceBlur.blur(f, b)                                   # the face is blurred BEFORE anything is cut out of the frame
+            if zoom_boxes is not None:
+                x0, y0, x1, y1 = zoom_boxes[i]
+                z = cv2.resize(f[y0:y1, x0:x1], (ZOOM_W, ZOOM_H), interpolation=cv2.INTER_AREA)
+                zoom.append(_jpeg(cv2.flip(z, 1) if mirror else z))
             if mirror:
                 f = cv2.flip(f, 1)                                    # mirror, like the camera picture
-            h, w = f.shape[:2]
             out.append(_jpeg(cv2.resize(f, (self.width, int(h * self.width / w)), interpolation=cv2.INTER_AREA)))
-        return out, fps
+        return out, fps, zoom
 
     def get(self, word, mode="video", mirror=True):
         """dict(mode, fps, frames [JPEG bytes], fallback, reason). mode 'video' falls back to the skeleton (never to an unblurred face)."""
@@ -200,16 +318,18 @@ class ReferenceStore:
                     reason = "video folder not found (config.local.json karsl_dir) or no clip for this word"
                 else:
                     try:
-                        frames, fps = self._video_frames(word, mirror)
-                        res = dict(mode="video", fps=fps, frames=frames, fallback=False, reason=None)
+                        frames, fps, zoom = self._video_frames(word, mirror)
+                        res = dict(mode="video", fps=fps, frames=frames, zoom_frames=zoom, fallback=False, reason=None)
                         self.cache[key] = res
                         return res
                     except FaceNotFound as e:
                         reason = f"face not found, video not shown ({e})"
             s = self._sample(word)
             if s is None and self.features_path(word) is None and self.pack_path(word) is None:
-                res = dict(mode="none", fps=30.0, frames=[], fallback=True, reason=reason or "no reference for this word")
+                res = dict(mode="none", fps=30.0, frames=[], zoom_frames=[], fallback=True, reason=reason or "no reference for this word")
             else:
-                res = dict(mode="skeleton", fps=30.0, frames=draw_skeleton_frames(s, mirror=mirror) if s else [], fallback=(mode == "video"), reason=reason)
+                res = dict(mode="skeleton", fps=30.0, fallback=(mode == "video"), reason=reason,
+                           frames=draw_skeleton_frames(s, mirror=mirror, right_slot=self.right_slot) if s else [],
+                           zoom_frames=draw_skeleton_frames(s, mirror=mirror, right_slot=self.right_slot, zoom=True) if s else [])
             self.cache[key] = res
             return res

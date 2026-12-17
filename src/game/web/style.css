@@ -101,14 +101,10 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 .word { font-size: 56px; font-weight: 800; color: var(--yellow); line-height: 1.1; }
 .flame { display: inline-flex; align-items: center; gap: 4px; padding: 2px 12px; border-radius: 999px; background: var(--panel); font-size: 16px; font-weight: 700; color: var(--orange); align-self: center; }
 .stage { display: flex; flex-wrap: wrap; gap: 20px; }
-.ref-card { flex: 1 1 320px; min-width: 0; border-radius: 24px; background: var(--cream); color: var(--bg); padding: 18px; display: flex; flex-direction: column; gap: 12px; }
 .card-title { font-size: 18px; font-weight: 800; }
-.ref-box { height: 300px; border-radius: 18px; background: var(--cream2); display: flex; align-items: center; justify-content: center; overflow: hidden; }
-.ref-box img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .ref-info { font-size: 13px; color: #6B5B9A; min-height: 18px; }
-.ref-controls { display: flex; gap: 10px; flex-wrap: wrap; }
 .small-btn { flex: 1; min-width: 90px; height: 48px; border-radius: 14px; font-size: 16px; font-weight: 700; }
-.cam-col { flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.cam-col { flex: 5 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
 .cam-box { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 24px; overflow: hidden; background: var(--cam); border: 4px solid var(--red); transition: border-color .15s; }
 .cam-box.ok { border-color: var(--green); } .cam-box.bad { border-color: var(--red); }
 .cam-box.handout { border-color: var(--orange); }
@@ -206,6 +202,37 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 .cam-item .badge { font-size: 13px; font-weight: 700; padding: 2px 10px; border-radius: 999px; background: var(--panel); color: var(--muted); margin-inline-start: auto; }
 .cam-item.on .badge { background: rgba(42,26,110,.15); color: var(--bg); }
 .calib-camname { font-size: 16px; color: var(--muted); }
+
+/* ---------- reference sign: big, speeds, hands inset, timeline, full screen ---------- */
+.ref-card { flex: 6 1 560px; min-width: 0; border-radius: 24px; background: var(--cream); color: var(--bg); padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+.ref-head { display: flex; align-items: center; gap: 12px; }
+.ref-head .card-title { flex: none; }
+.ref-word { flex: 1; font-size: 20px; font-weight: 800; color: #6B5B9A; }
+.ref-full-btn { flex: none; min-width: 0; padding: 0 14px; height: 40px; }
+.ref-box { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 18px; background: #16162D; overflow: hidden; }
+.ref-box > img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.ref-zoombox { position: absolute; bottom: 10px; left: 10px; width: 30%; aspect-ratio: 4 / 3; border-radius: 14px; overflow: hidden; border: 3px solid var(--yellow); background: #16162D; box-shadow: 0 6px 18px rgba(0,0,0,.45); }
+.ref-zoombox img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.zoom-tag { position: absolute; top: 4px; right: 6px; font-size: 12px; font-weight: 700; color: #fff; background: rgba(42,26,110,.85); border-radius: 8px; padding: 1px 8px; }
+.ref-legend { position: absolute; top: 10px; right: 10px; display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; color: #fff; background: rgba(42,26,110,.85); border-radius: 10px; padding: 3px 10px; }
+.lg { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-inline-start: 6px; } .lg-r { background: #FFC93C; } .lg-l { background: #7CF2D0; }
+.ref-badge { position: absolute; top: 10px; left: 10px; font-size: 18px; font-weight: 800; padding: 3px 14px; border-radius: 999px; background: var(--green); color: var(--green-text); }
+.ref-badge.end { background: var(--red); color: #fff; }
+.ref-timeline { display: flex; align-items: center; gap: 10px; }
+.tl-mark { flex: none; font-size: 13px; font-weight: 800; padding: 2px 10px; border-radius: 999px; background: var(--cream2); color: #6B5B9A; transition: background .1s; }
+.tl-mark.hit { background: var(--green); color: var(--green-text); } #ref-end.hit { background: var(--red); color: #fff; }
+.ref-bar { position: relative; flex: 1; height: 16px; border-radius: 999px; background: var(--cream2); cursor: pointer; overflow: hidden; }
+.ref-fill { height: 100%; width: 0; background: var(--bg); border-radius: 999px; }
+.ref-info { font-size: 13px; color: #6B5B9A; min-height: 18px; }
+.ref-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.ref-controls .small-btn { flex: none; min-width: 0; padding: 0 12px; height: 44px; font-size: 15px; }
+.ref-controls .seg { gap: 6px; } .ref-controls .seg-btn { min-width: 62px; height: 44px; font-size: 15px; }
+.ref-card .seg-btn { background: var(--bg); } .ref-card .seg-btn.on { background: var(--yellow); }
+.btn-white.on { background: var(--yellow); }
+.ref-card.ref-expanded { position: fixed; inset: 0; z-index: 90; border-radius: 0; padding: 20px 28px; gap: 14px; }
+.ref-expanded .ref-box { flex: 1; aspect-ratio: auto; min-height: 0; }
+.ref-expanded .ref-zoombox { width: 26%; }
+.ref-expanded .ref-word { font-size: 34px; color: var(--bg); }
 
 /* ---------- motion ---------- */
 @keyframes wave { 0%,100% { transform: rotate(0) } 25% { transform: rotate(-18deg) } 75% { transform: rotate(14deg) } }

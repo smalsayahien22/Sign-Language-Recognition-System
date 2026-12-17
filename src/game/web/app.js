@@ -174,7 +174,7 @@ function render(s) {
   drawHearts(r); drawSegments(r);
   $("points").textContent = r.points;
   if (r.word) {
-    $("word").textContent = r.word.ar; $("challenge").hidden = !r.word.challenge;
+    $("word").textContent = r.word.ar; $("ref-word").textContent = r.word.ar; $("challenge").hidden = !r.word.challenge;
     if (prev.word !== r.word.id) { prev.word = r.word.id; loadReference(r.word.id); }
   }
   const running = ["countdown", "recording", "evaluating"].includes(s.phase);
@@ -365,35 +365,88 @@ function setDev(on) {
 document.addEventListener("keydown", (e) => { if (e.shiftKey && (e.key === "D" || e.key === "d")) { setDev(!dev); if (dev && lastRes) $("diag-panel").hidden = false; } });
 
 // ------------------------------------------------------------------ reference sign (video with blurred face / skeleton)
-const ref = { mode: "video", frames: [], fps: 30, i: 0, timer: null, slow: false, word: null };
+// the video is the default when it exists (the face is blurred by the server), the skeleton is the alternative / the fallback.
+// speeds 1x / 0.5x / 0.25x, restart, automatic loop, a progress bar with start and end marks, an inset that magnifies the hands, full screen.
+const ref = { mode: "video", frames: [], zoom: [], fps: 30, i: 0, timer: null, speed: 1, word: null, playing: true, loop: true, zoomOn: true, hasVideo: false, kind: "video" };
+const dataUrl = (b) => "data:image/jpeg;base64," + b;
 async function loadReference(word, mode = ref.mode) {
   ref.word = word; ref.mode = mode;
   $("ref-info").textContent = "جاري تحميل الإشارة المرجعية…";
   try {
     const r = await (await fetch(`/api/reference/${word}?mode=${mode}`)).json();
     if (ref.word !== word) return;                                     // the word changed meanwhile
-    ref.frames = r.frames.map((b) => "data:image/jpeg;base64," + b); ref.fps = r.fps || 30;
+    ref.frames = r.frames.map(dataUrl); ref.zoom = (r.zoom_frames || []).map(dataUrl); ref.fps = r.fps || 30; ref.kind = r.mode;
     $("ref-info").textContent = r.mode === "none" ? "ما في إشارة مرجعية لهالكلمة" :
       (r.mode === "skeleton" ? "هيكل نقاط" + (r.fallback ? " (الفيديو غير متوفر، هيك استُخدم الهيكل)" : "") : "فيديو (الوجه مموّه تلقائياً)");
     $("ref-mode").textContent = r.mode === "video" ? "الهيكل بدل الفيديو" : "الفيديو بدل الهيكل";
     $("ref-mode").disabled = r.mode !== "skeleton" && !r.skeleton_available ? true : (r.mode === "skeleton" && !r.video_available);
+    $("ref-legend").hidden = r.mode !== "skeleton";
     restartRef();
   } catch (e) { $("ref-info").textContent = "تعذّر تحميل الإشارة المرجعية"; }
 }
-function restartRef() {
-  clearTimeout(ref.timer); ref.i = 0;
-  const step = () => {
-    if (!ref.frames.length) return;
-    $("ref").src = ref.frames[ref.i];
-    ref.i += 1;
-    if (ref.i >= ref.frames.length) { ref.i = 0; ref.timer = setTimeout(step, 700 / (ref.slow ? 0.5 : 1)); return; }   // loops by itself
-    ref.timer = setTimeout(step, 1000 / (ref.fps * (ref.slow ? 0.5 : 1)));
-  };
-  step();
+function showRefFrame(i) {
+  const n = ref.frames.length;
+  if (!n) return;
+  ref.i = Math.max(0, Math.min(i, n - 1));
+  $("ref").src = ref.frames[ref.i];
+  const zoomOn = ref.zoomOn && ref.zoom.length === n;
+  $("ref-zoombox").hidden = !zoomOn;
+  if (zoomOn) $("ref-zoom").src = ref.zoom[ref.i];
+  const pct = n > 1 ? Math.round((100 * ref.i) / (n - 1)) : 0;
+  $("ref-fill").style.width = pct + "%"; $("ref-bar").setAttribute("aria-valuenow", pct);
+  const atStart = ref.i === 0, atEnd = ref.i === n - 1;
+  $("ref-start").classList.toggle("hit", atStart); $("ref-end").classList.toggle("hit", atEnd);
+  const badge = $("ref-badge");
+  badge.hidden = !(atStart || atEnd); badge.className = "ref-badge" + (atEnd ? " end" : ""); badge.textContent = atStart ? "بداية" : "نهاية";
 }
+function refTick() {
+  clearTimeout(ref.timer);
+  const n = ref.frames.length;
+  if (!n || !ref.playing) return;
+  showRefFrame(ref.i);
+  if (ref.i < n - 1) { ref.timer = setTimeout(() => { ref.i += 1; refTick(); }, 1000 / (ref.fps * ref.speed)); return; }
+  // the end: stay on the last frame for a moment, then the automatic loop starts again (or it stops)
+  if (ref.loop) ref.timer = setTimeout(() => { ref.i = 0; refTick(); }, 900 / ref.speed);
+  else { ref.playing = false; drawRefButtons(); }
+}
+function restartRef() { clearTimeout(ref.timer); ref.i = 0; ref.playing = true; drawRefButtons(); refTick(); }
+function drawRefButtons() {
+  $("ref-play").textContent = ref.playing ? "⏸ إيقاف" : "▶ شغّل";
+  $("ref-loop").classList.toggle("on", ref.loop); $("ref-zoomtoggle").classList.toggle("on", ref.zoomOn);
+  for (const [id, v] of [["sp-1", 1], ["sp-05", 0.5], ["sp-025", 0.25]]) $(id).classList.toggle("on", ref.speed === v);
+}
+function setSpeed(v) { ref.speed = v; drawRefButtons(); if (ref.playing) refTick(); }
+$("sp-1").onclick = () => setSpeed(1); $("sp-05").onclick = () => setSpeed(0.5); $("sp-025").onclick = () => setSpeed(0.25);
 $("ref-restart").onclick = restartRef;
-$("ref-slow").onclick = () => { ref.slow = !ref.slow; $("ref-slow").classList.toggle("on", ref.slow); };
+$("ref-play").onclick = () => {
+  if (ref.playing) { ref.playing = false; clearTimeout(ref.timer); }
+  else { ref.playing = true; if (ref.i >= ref.frames.length - 1) ref.i = 0; refTick(); }
+  drawRefButtons();
+};
+$("ref-loop").onclick = () => { ref.loop = !ref.loop; drawRefButtons(); };
+$("ref-zoomtoggle").onclick = () => { ref.zoomOn = !ref.zoomOn; drawRefButtons(); showRefFrame(ref.i); };
 $("ref-mode").onclick = () => loadReference(ref.word, ref.mode === "video" ? "skeleton" : "video");
+function seekRef(ev) {                                                 // click on the bar: pause and jump (the bar runs right to left)
+  const r = $("ref-bar").getBoundingClientRect(), n = ref.frames.length;
+  if (!n) return;
+  const f = Math.max(0, Math.min(1, (r.right - ev.clientX) / r.width));
+  ref.playing = false; clearTimeout(ref.timer); drawRefButtons(); showRefFrame(Math.round(f * (n - 1)));
+}
+$("ref-bar").addEventListener("click", seekRef);
+$("ref-bar").addEventListener("keydown", (e) => {
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") { ref.playing = false; clearTimeout(ref.timer); drawRefButtons(); showRefFrame(ref.i + (e.key === "ArrowLeft" ? 1 : -1)); }
+});
+function setRefExpanded(on) {
+  $("ref-card").classList.toggle("ref-expanded", on);
+  $("ref-full").textContent = on ? "✕ إغلاق" : "⛶ تكبير";
+  try {
+    if (on && document.fullscreenEnabled && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+    if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  } catch (e) { /* the overlay works without the browser full screen */ }
+}
+$("ref-full").onclick = () => setRefExpanded(!$("ref-card").classList.contains("ref-expanded"));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("ref-card").classList.contains("ref-expanded")) setRefExpanded(false); });
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && $("ref-card").classList.contains("ref-expanded")) setRefExpanded(false); });
 
 // ------------------------------------------------------------------ buttons
 $("start").onclick = () => { $("banner").hidden = true; lastRes = null; send({ cmd: "start_attempt" }); };

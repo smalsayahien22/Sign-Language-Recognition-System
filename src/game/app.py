@@ -31,7 +31,7 @@ def main():
     if not args.browser:
         try:
             import webview
-            webview.create_window("إشارتي", url, width=900, height=900)
+            webview.create_window("إشارتي", url, width=1280, height=860, min_size=(900, 640))
             webview.start()                                # returns when the window is closed
             srv.should_exit = True
             return
