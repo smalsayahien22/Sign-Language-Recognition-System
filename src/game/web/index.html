@@ -10,9 +10,11 @@
 <body>
 
 <!-- أدوات عامة: كتم الصوت + حالة الاتصال -->
+<div class="dock">
 <button id="mute" class="mute" aria-label="كتم الصوت" title="كتم / تشغيل الصوت"></button>
 <button id="gear" class="mute gear" aria-label="الإعدادات" title="الإعدادات"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 <span id="conn" class="conn off" title="الاتصال بالسيرفر"></span>
+</div>
 
 <!-- الإعدادات -->
 <div id="settings" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="settings-title">
@@ -76,8 +78,8 @@
     <div class="brand"><span class="logo"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11V6a1.5 1.5 0 0 1 3 0v5"/><path d="M10 10V4.5a1.5 1.5 0 0 1 3 0V10"/><path d="M13 10V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M16 9.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-.5a6 6 0 0 1-5-2.7L4 14.5a1.6 1.6 0 0 1 2.6-1.9L8 14"/></svg></span><span class="brand-name">إشارتي</span></div>
     <div class="chips">
       <button id="who-chip" class="chip chip-btn" title="غيّر اللاعب" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg><b id="who-name"></b><span aria-hidden="true">▾</span></button>
-      <span class="chip"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path class="i-star" d="M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z"/></svg><b id="home-points">0</b> نقطة</span>
-      <span class="chip"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path class="i-star-soft" d="M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z"/></svg><b id="home-stars">0</b> نجمة</span>
+      <span class="chip"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path class="i-star" d="M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z"/></svg><b id="home-points">0 نقطة</b></span>
+      <span class="chip"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path class="i-star-soft" d="M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z"/></svg><b id="home-stars">0 نجمة</b></span>
     </div>
   </header>
   <main class="home-main">
@@ -178,10 +180,10 @@
       </section>
       <!-- الكاميرا -->
       <section class="cam-col">
+        <div id="pos-msg" class="pos-msg" role="status">…</div>
         <div id="cam-box" class="cam-box bad">
           <img id="cam" alt="الكاميرا">
           <svg id="silhouette" class="silhouette" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
-          <div id="pos-msg" class="pos-msg">…</div>
           <div id="overlay" class="overlay" hidden></div>
           <div id="judge" class="overlay" hidden><span class="bubble">عم نقيّم إشارتك…</span></div>
           <div id="rec" class="rec" hidden><span class="dot"></span> تسجيل <span id="rec-left"></span></div>
@@ -216,6 +218,7 @@
       <span id="res-world" class="muted-l"></span>
       <div id="res-stars" class="res-stars" role="img"></div>
       <div class="score"><span id="res-score">0</span><span class="of">/ 100</span></div>
+      <div id="res-score-note" class="score-note"></div>
       <span id="res-title" class="res-title"></span>
       <div class="xp">
         <div class="xp-row"><span>تقدّمك بالعالم</span><span id="res-points"></span></div>
@@ -268,7 +271,7 @@
       <label class="field"><span class="flabel">سبب الاستخدام</span><select id="pf-reason"></select></label>
       <div class="field"><span class="flabel">مستوى لغة الإشارة</span><div id="pf-level" class="seg wrap" role="radiogroup" aria-label="مستوى لغة الإشارة"></div></div>
       <div class="field"><span class="flabel">اليد المفضّلة</span><div id="pf-hand" class="seg wrap" role="radiogroup" aria-label="اليد المفضّلة"></div>
-        <span class="set-note">اليد اللي بتشير فيها غالباً. اللعبة بتستخدمها لتضبط الكاميرا (نفس خيار --dominant-hand).</span></div>
+        <span class="set-note">اليد اللي بتشير فيها غالباً. اللعبة بتستخدمها لتضبط الكاميرا.</span></div>
       <div id="pf-error" class="form-error" role="alert" hidden></div>
       <div class="form-buttons">
         <button id="pf-save" type="submit" class="btn3d btn-primary mid-cta">يلا نبلّش</button>
@@ -283,7 +286,7 @@
   <header class="top">
     <button id="learn-back" class="icon-btn" aria-label="رجوع للرئيسية"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
     <span class="brand-name small">تعلّم الكلمات</span>
-    <span class="chip"><b id="learn-count">0</b> كلمة</span>
+    <span class="chip"><b id="learn-count">0 كلمة</b></span>
   </header>
   <main class="learn-main">
     <nav id="learn-chips" class="world-chips" aria-label="العوالم"></nav>

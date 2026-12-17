@@ -6,10 +6,10 @@
 
 [hidden] { display: none !important; }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); }
+body { margin: 0; padding-bottom: 56px; background: var(--bg); color: var(--text); font-family: var(--font); }
 button { font-family: inherit; cursor: pointer; border: 1.5px solid transparent; background: none; color: inherit; }
 button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, [tabindex]:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
-.screen { min-height: 100vh; display: flex; flex-direction: column; }
+.screen { min-height: calc(100vh - 56px); display: flex; flex-direction: column; }
 .hl { color: var(--primary); }
 .muted-l { color: var(--text-2); font-size: 20px; }
 .i-star path, path.i-star { fill: var(--accent); stroke: var(--accent-ink); stroke-width: 1; stroke-linejoin: round; }
@@ -45,10 +45,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .chip-btn b { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .icon-btn { width: 44px; height: 44px; border-radius: var(--radius-btn); background: transparent; color: var(--primary); border: 1.5px solid var(--primary); display: flex; align-items: center; justify-content: center; }
 .icon-btn:hover { background: var(--primary-soft); }
-.mute { position: fixed; bottom: var(--sp-4); left: var(--sp-4); z-index: 50; width: 44px; height: 44px; border-radius: var(--radius-btn); background: var(--card); color: var(--primary); border: 1.5px solid var(--primary); box-shadow: var(--shadow); font-size: 22px; display: flex; align-items: center; justify-content: center; }
+.dock { position: fixed; bottom: 0; left: 0; right: 0; z-index: 50; height: 56px; display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-4); direction: ltr; background: var(--bg); border-top: 1px solid var(--border); }   /* the sound / settings buttons have their own strip: they never cover the content */
+.mute { width: 44px; height: 44px; border-radius: var(--radius-btn); background: var(--card); color: var(--primary); border: 1.5px solid var(--primary); box-shadow: var(--shadow); font-size: 22px; display: flex; align-items: center; justify-content: center; }
 .mute:hover { background: var(--primary-soft); }
-.gear { left: 68px; }
-.conn { position: fixed; bottom: 30px; left: 124px; z-index: 50; width: 12px; height: 12px; border-radius: 50%; }
+.conn { width: 12px; height: 12px; border-radius: 50%; margin-inline-start: var(--sp-2); }
 .conn.on { background: var(--success-ink); } .conn.off { background: var(--error-ink); }
 
 /* ---------- home ---------- */
@@ -73,7 +73,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .speech { position: absolute; top: 8px; right: 0; padding: var(--sp-2) var(--sp-4); border-radius: var(--radius-card); background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow); color: var(--text); font-size: 20px; font-weight: 800; }
 
 /* ---------- levels ---------- */
-#screen-levels, #screen-learn { height: 100vh; overflow: auto; }
+#screen-levels, #screen-learn { height: calc(100vh - 56px); overflow: auto; }
 .levels-main { flex: 1; min-height: 0; width: 100%; max-width: 1200px; margin: 0 auto; padding: var(--sp-1) var(--sp-6) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-4); }
 .world-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .wchip { display: inline-flex; align-items: center; gap: 6px; padding: 6px var(--sp-4); border-radius: var(--radius-btn); font-size: 17px; font-weight: 700; background: transparent; color: var(--primary); border-color: var(--primary); }
@@ -126,14 +126,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .cam-box { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: var(--radius-card); overflow: hidden; background: var(--cam); border: 3px solid var(--error); transition: border-color var(--t-soft); }
 .cam-box.ok { border-color: var(--success); } .cam-box.bad { border-color: var(--error); }
 .cam-box.handout { border-color: var(--error); }
-.cam-box.rec { border-color: var(--error); }
+.cam-box.recording { border-color: var(--error); }
 .cam-box > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
 .silhouette { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .silhouette g { stroke: var(--on-cam); stroke-opacity: .75; }
-.pos-msg { position: absolute; top: var(--sp-3); left: 50%; transform: translateX(-50%); padding: 4px var(--sp-4); border-radius: var(--radius-btn); background: var(--error-ink); color: var(--on-fill); font-size: 20px; font-weight: 700; white-space: nowrap; max-width: 90%; }
-.cam-box.ok .pos-msg { background: var(--success-ink); color: var(--on-fill); }
-.cam-box.handout .pos-msg { background: var(--error-ink); color: var(--on-fill); font-size: 22px; }
-.pos-msg:empty { display: none; }
+/* the position message sits ABOVE the camera frame (it used to cover the head of the skeleton); its height stays when it is empty so the picture does not jump */
+.pos-msg { min-height: 42px; display: flex; align-items: center; justify-content: center; padding: 4px var(--sp-4); border-radius: var(--radius-btn); background: var(--error-ink); color: var(--on-fill); font-size: 20px; font-weight: 700; text-align: center; }
+.pos-msg.ok { background: var(--success-ink); }
+.pos-msg:empty { visibility: hidden; }
 .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--scrim); }
 .cd { width: 112px; height: 112px; border-radius: 50%; background: var(--primary); color: var(--on-fill); display: flex; align-items: center; justify-content: center; font-size: 60px; font-weight: 800; animation: fade-in var(--t-soft) ease-out both; }
 .cd.go { background: var(--success-ink); font-size: 32px; width: 140px; height: 140px; }
@@ -178,12 +178,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .res-stars svg { animation: fade-in .4s ease-out both; }
 .res-stars svg:nth-child(2) { margin-top: -12px; }
 .score { display: flex; align-items: baseline; gap: 6px; }
+.score-note { font-size: 16px; color: var(--text-2); }
 .score #res-score { font-size: 84px; font-weight: 800; line-height: 1; } .score .of { font-size: 26px; color: var(--text-2); }
 .res-title { font-size: 26px; font-weight: 800; color: var(--primary); }
 .xp { width: 100%; display: flex; flex-direction: column; gap: 6px; margin-top: var(--sp-2); }
 .xp-row { display: flex; justify-content: space-between; font-size: 16px; color: var(--text-2); }
 .xp-track { height: 12px; border-radius: var(--radius-pill); background: var(--border); overflow: hidden; }
-.xp-fill { height: 100%; width: 0; background: var(--success); border-radius: var(--radius-pill); animation: grow .8s ease-out both .3s; }
+.xp-fill { height: 100%; width: 0; background: var(--success); border-radius: var(--radius-pill); animation: grow .5s ease-out both; }
 .result-right { flex: 1 1 400px; padding: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-3); }
 .result-right h2 { margin: var(--sp-1) 0 0; font-size: 20px; font-weight: 800; }
 .stat-row { display: flex; gap: var(--sp-3); }
@@ -267,6 +268,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .avatar { flex: none; width: 52px; height: 52px; border-radius: 50%; background: var(--accent); color: var(--text); display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 800; }
 .who-name { display: block; font-size: 22px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .who-sub { display: block; font-size: 14px; color: var(--text-2); }
+.who-sub .w-age, .who-sub .w-level { display: block; }
 .who-card .icon-btn { width: 40px; height: 40px; }
 
 .form-main { flex: 1; width: 100%; max-width: 640px; margin: 0 auto; padding: var(--sp-1) var(--sp-5) 60px; }

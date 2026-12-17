@@ -13,6 +13,21 @@ const heartBroken = (cls) => `<path class="${cls}" d="M11 7l-1.4 3.4 2.4 1.6-1.5
 const LOCK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-label="مقفول"><path d="M7 10V7a5 5 0 0 1 10 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V7a3 3 0 0 0-6 0z"/></svg>';
 const star = (size, on, extra = "") => `<svg ${extra} class="${on ? "st-on" : "st-off"}" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><g>${ICON_STAR}</g></svg>`;
 
+// ------------------------------------------------------------------ Arabic numbers and dates
+// the counted noun follows the number: 1 = singular, 2 = dual, 3-10 = plural, 11 and more = singular again ("3 كلمات"، "11 كلمة")
+const FORMS = { word: ["كلمة", "كلمتان", "كلمات"], attempt: ["محاولة", "محاولتان", "محاولات"], point: ["نقطة", "نقطتان", "نقاط"], star: ["نجمة", "نجمتان", "نجوم"],
+                heart: ["قلب", "قلبان", "قلوب"], second: ["ثانية", "ثانيتان", "ثوانٍ"], day: ["يوم", "يومان", "أيام"] };
+function count(n, kind) {
+  const [one, two, many] = FORMS[kind]; n = Number(n);
+  if (n === 1) return one;
+  if (n === 2) return two;
+  return n >= 0 && n <= 10 ? `${n} ${many}` : `${n} ${one}`;
+}
+const MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+const dmy = (day) => { const [, m, d] = day.split("-"); return `${Number(d)} ${MONTHS[Number(m) - 1]}`; };         // "2026-12-03" -> "3 ديسمبر"
+// an age range such as 18-30 is drawn left to right inside the Arabic line (otherwise it shows as "30-18")
+const rangeSafe = (label) => (/^\d+[\u200e]?[\u2013-][\u200e]?\d+$/.test(label) ? `<bdi dir="ltr">${label.replace(/\u200e/g, "")}</bdi>` : esc(label));
+
 // ------------------------------------------------------------------ sounds (short local files, mute button)
 const SOUND_FILES = { tick: "tick", start: "start", stop: "stop", success: "success", heart: "heart_break", level: "level_complete" };
 const sounds = {};
@@ -56,7 +71,7 @@ async function loadWorlds() {
   worlds = await (await fetch("/api/worlds")).json();
   if (!selWorld || !worlds.some((w) => w.id === selWorld)) selWorld = (worlds.find((w) => w.unlocked && w.completion < 0.999) || worlds.find((w) => w.unlocked) || worlds[0] || {}).id;
   const stars = worlds.reduce((s, w) => s + w.words.reduce((a, x) => a + x.best_stars, 0), 0);
-  $("home-stars").textContent = stars;
+  $("home-stars").textContent = count(stars, "star");
   drawLevels();
 }
 const worldById = (id) => worlds.find((w) => w.id === id);
@@ -102,7 +117,7 @@ function drawLevels() {
         : isCur ? '<path d="M17 5v14L6 12z"/>'
         : '<path d="M7 10V7a5 5 0 0 1 10 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V7a3 3 0 0 0-6 0z"/>';
       nd.innerHTML = (isCur && w.unlocked ? '<span class="start-bubble">ابدأ!</span>' : "") +
-        (x.challenge ? '<svg class="flame-s" width="22" height="22" viewBox="0 0 24 24" aria-label="تحدّي"><path class="flame-i" d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-8z"/></svg>' : "") +
+        (x.challenge ? '<svg class="flame-s" width="22" height="22" viewBox="0 0 24 24" aria-label="كلمة تحدّي: نقاطها ×2"><title>كلمة تحدّي: نقاطها ×2</title><path class="flame-i" d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-8z"/></svg>' : "") +
         `<span class="circ"><svg width="34" height="34" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${icon}</svg></span><span class="wlabel">${x.ar}</span>` +
         `<span class="nstars">${isDone ? "★".repeat(x.best_stars) + "☆".repeat(3 - x.best_stars) : ""}</span>`;
       nd.onclick = () => startWorld(w);
@@ -177,7 +192,7 @@ function drawHearts(r) {
     h += `<svg ${!full && broke && i === r.hearts && !reduced ? 'class="soft-drop"' : ""} width="30" height="30" viewBox="0 0 24 24" aria-hidden="true">${full ? HEART : heartBroken("h-lost")}</svg>`;
   }
   $("hearts").innerHTML = h;
-  $("hearts").setAttribute("aria-label", `باقي ${r.hearts} قلوب من ${r.max_hearts}`);
+  $("hearts").setAttribute("aria-label", `باقي ${count(r.hearts, "heart")} من ${r.max_hearts}`);
 }
 function drawSegments(r) {
   const [done, total] = r.progress;
@@ -192,7 +207,7 @@ function render(s) {
   const pts = s.total_points;
   $("who-chip").hidden = !s.profile; $("who-name").textContent = s.profile ? s.profile.name : "";
   if (s.profiles_enabled && !s.profile && profilesData && !["who", "profile"].includes(view)) routeProfile();       // no player chosen: the registration / "who plays" screen
-  $("home-points").textContent = pts; $("levels-points").textContent = pts;
+  $("home-points").textContent = count(pts, "point"); $("levels-points").textContent = pts;
   $("diag").textContent = `الكاميرا: ${s.camera || "?"} – ${s.camera_fps} إطار/ث (معالجة ${s.proc_fps}) – سطوع ${s.luma}` + (s.gain > 1.05 ? ` (تصحيح ×${s.gain})` : "") + ` – ${s.camera_name || "?"} – الكاميرا الخام: ${rawCameraText(s.camera_profile)}` + (s.error ? ` – ${s.error}` : "");
   drawSettings(s);
   const r = s.round;
@@ -231,15 +246,17 @@ function render(s) {
   const box = $("cam-box");
   box.classList.toggle("ok", s.ready.ok);
   box.classList.toggle("bad", !s.ready.ok);
-  box.classList.toggle("rec", s.phase === "recording");
+  box.classList.toggle("recording", s.phase === "recording");              // (not "rec": that is the class of the red recording label)
   box.classList.toggle("handout", !!s.hand_out);
-  $("pos-msg").textContent = s.phase === "recording" ? (s.hand_out ? "يدك برا الصورة!" : "") : running ? "" : s.ready.message;
+  const pm = $("pos-msg");
+  pm.textContent = s.phase === "recording" ? (s.hand_out ? "يدك برا الصورة!" : "") : running ? "" : s.ready.message;
+  pm.className = "pos-msg" + (s.ready.ok && !s.hand_out ? " ok" : "");
   const st = $("start");
   st.disabled = running || r.status !== "playing" || !s.ready.ok;
   st.hidden = r.status !== "playing";
   const passed = !r.practice && s.phase === "result" && lastRes && lastRes.success;
   st.classList.toggle("next", !!passed);
-  st.textContent = passed ? "الكلمة التالية" : s.phase === "result" ? (r.practice ? "جرّب مرة ثانية" : "حاول مرة ثانية") : `ابدأ (${s.attempt_seconds} ثواني)`;
+  st.textContent = passed ? "الكلمة التالية" : s.phase === "result" ? (r.practice ? "جرّب مرة ثانية" : "حاول مرة ثانية") : `ابدأ (${count(s.attempt_seconds, "second")})`;
   $("notice").hidden = !s.notice; $("notice").textContent = s.notice || "";
   if (running) $("banner").hidden = true;
   $("judge").hidden = s.phase !== "evaluating";
@@ -350,7 +367,7 @@ function showResult(res) {
   } else if (res.success) {
     b.className = "banner ok";
     b.innerHTML = `<svg width="42" height="42" viewBox="0 0 24 24" aria-hidden="true"><circle class="ic-ok" cx="12" cy="12" r="11"/><path class="ic-ok-mark" d="M7 12.5l3.2 3.2L17.5 8.5"/></svg>
-      <div><span class="bt">برافو! إشارة صحيحة</span><span class="bs">${"★".repeat(res.stars)}${"☆".repeat(3 - res.stars)} – +${res.points} نقطة${res.challenge ? " (تحدّي ×2)" : ""}</span></div>`;
+      <div><span class="bt">برافو! إشارة صحيحة</span><span class="bs">${"★".repeat(res.stars)}${"☆".repeat(3 - res.stars)} – +${count(res.points, "point")}${res.challenge ? " (تحدّي ×2)" : ""}</span></div>`;
     confetti(); play("success");
   } else {
     const near = res.nearest_wrong ? `حركتك كانت أقرب لإشارة "${res.nearest_wrong.ar}". شوفها كمان مرة.` : "شوف الإشارة كمان مرة.";
@@ -377,8 +394,9 @@ function drawResult(r) {
   $("res-stars").innerHTML = [0, 1, 2].map((i) => star(i === 1 ? 72 : 60, i < big, `style="animation-delay:${0.1 + 0.15 * i}s"`)).join("");
   $("res-stars").setAttribute("aria-label", `${big} من 3 نجوم`);
   $("res-score").textContent = score;
+  $("res-score-note").textContent = `${got} من ${3 * n} نجمة (السكور = نسبة النجوم اللي كسبتها)`;
   $("res-title").textContent = score >= 90 ? "ممتاز!" : score >= 60 ? "شغل عظيم!" : won ? "كملت، وبتتحسّن!" : "جرّب مرة ثانية، بتقدر!";
-  $("res-points").textContent = `+${r.points} نقطة`;
+  $("res-points").textContent = `${r.progress[0]} من ${count(n, "word")} – +${count(r.points, "point")}`;
   $("xp-fill").style.width = Math.round((100 * r.progress[0]) / n) + "%"; $("xp-fill").style.setProperty("--w", $("xp-fill").style.width);
   $("st-words").textContent = `${r.progress[0]}/${n}`;
   $("st-hearts").textContent = `${r.hearts}/${r.max_hearts}`;
@@ -554,10 +572,10 @@ function openWho() {
     card.className = "who-card" + (p.id === d.active_id ? " cur" : "");
     const pick = document.createElement("button");
     pick.className = "who-pick";
-    pick.innerHTML = '<span class="avatar"></span><span><span class="who-name"></span><span class="who-sub"></span></span>';
+    pick.innerHTML = '<span class="avatar"></span><span><span class="who-name"></span><span class="who-sub"><span class="w-age"></span><span class="w-level"></span></span></span>';
     pick.querySelector(".avatar").textContent = [...p.name][0] || "?";
     pick.querySelector(".who-name").textContent = p.name;
-    pick.querySelector(".who-sub").textContent = `${optLabel("age_group", p.age_group)} – ${optLabel("sign_level", p.sign_level)}`;
+    pick.querySelector(".w-age").innerHTML = rangeSafe(optLabel("age_group", p.age_group)); pick.querySelector(".w-level").textContent = optLabel("sign_level", p.sign_level);
     pick.onclick = () => pickPlayer(p.id);
     const edit = document.createElement("button"), del = document.createElement("button");
     edit.className = del.className = "icon-btn";
@@ -658,19 +676,19 @@ function drawLearn() {
   const w = worldById(learnWorld), box = $("learn-words");
   box.innerHTML = "";
   if (!w) return;
-  $("learn-count").textContent = w.words.length;
+  $("learn-count").textContent = count(w.words.length, "word");
   for (const x of w.words) {
     const b = document.createElement("button");
     b.className = "lw btn3d" + (x.id === learnWord ? " sel" : "");
     b.setAttribute("role", "listitem");
     b.innerHTML = '<span class="lar"></span><small class="len"></small><span class="ls"></span>';
-    b.querySelector(".lar").textContent = x.ar; b.querySelector(".len").textContent = x.en;
+    b.querySelector(".lar").textContent = x.ar; b.querySelector(".len").textContent = x.en && x.en !== x.ar ? x.en : "";       // no second line when it repeats the word
     b.querySelector(".ls").textContent = x.best_stars > 0 ? "★".repeat(x.best_stars) : "";
     b.onclick = () => pickLearnWord(x.id);
     box.appendChild(b);
   }
   const cur = w.words.find((x) => x.id === learnWord);
-  $("learn-pick").textContent = cur ? `${cur.ar} (${cur.en})` : "اختار كلمة لتشوف إشارتها";
+  $("learn-pick").textContent = cur ? (cur.en && cur.en !== cur.ar ? `${cur.ar} (${cur.en})` : cur.ar) : "اختار كلمة لتشوف إشارتها";
   $("learn-ref-slot").hidden = !cur; $("learn-practice").disabled = !cur;
 }
 function pickLearnWord(id) {
@@ -693,7 +711,6 @@ function drawPracticeNav(s, r) {                             // previous / next 
 
 // ------------------------------------------------------------------ progress page: numbers, chart, hardest words, table per word, CSV
 const pct = (x) => Math.round(100 * x);
-const dmy = (day) => { const [, m, d] = day.split("-"); return `${Number(d)}/${Number(m)}`; };
 const stamp = (t) => (t ? `${dmy(t.slice(0, 10))} ${t.slice(11, 16)}` : "—");
 async function openProgress() {
   if (!profilesData || !profilesData.active_id) return;
@@ -706,7 +723,7 @@ function drawProgress(st) {
   const m = st.summary;
   const tile = (n, label, accent) => `<div class="ptile${accent ? " accent" : ""}"><b>${esc(n)}</b><span>${esc(label)}</span></div>`;
   $("prog-tiles").innerHTML = tile(m.total_points, "نقطة (السكور الكلي)", true) + tile(`${m.stars}/${m.max_stars}`, "نجمة") + tile(`${m.words_learned}/${m.words_total}`, "كلمة تعلّمتها") +
-    tile(m.accuracy === null ? "—" : pct(m.accuracy) + "%", m.attempts ? `نسبة الصح (${m.correct} من ${m.attempts} محاولة)` : "نسبة الصح (لسا ما في محاولات)");
+    tile(m.accuracy === null ? "—" : pct(m.accuracy) + "%", m.attempts ? `نسبة الصح (${m.correct} من ${count(m.attempts, "attempt")})` : "نسبة الصح (لسا ما في محاولات)");
   drawChart(st.daily);
   $("prog-daily").innerHTML = "<tr><th>اليوم</th><th>محاولات</th><th>صح</th><th>الدقة</th></tr>" + st.daily.map((d) => `<tr><td>${dmy(d.day)}</td><td>${d.attempts}</td><td>${d.correct}</td><td>${pct(d.accuracy)}%</td></tr>`).join("");
   $("prog-hard").innerHTML = st.hardest.length
@@ -717,7 +734,7 @@ function drawProgress(st) {
     `<tr><td>${esc(w.ar)}</td><td>${esc(w.world_ar)}</td><td class=num>${w.attempts}</td><td class="num ok">${w.correct}</td><td class="num no">${w.wrong}</td>` +
     `<td class="st">${w.best_stars ? "★".repeat(w.best_stars) + "☆".repeat(3 - w.best_stars) : "—"}</td><td>${stamp(w.last_t)} ${w.last_t ? (w.last_ok ? '<span class="ok">✓</span>' : '<span class="no">✗</span>') : ""}</td></tr>`).join("")
     : '<tr><td colspan="7" class="chart-empty">لسا ما في كلمات. العب وبيظهر تقدّمك هون.</td></tr>');
-  $("prog-practice").textContent = m.practice_attempts ? `التدريب الحر: ${m.practice_attempts} محاولة (ما انحسبوا بالجدول ولا بنسبة الصح).` : "";
+  $("prog-practice").textContent = m.practice_attempts ? `التدريب الحر: ${count(m.practice_attempts, "attempt")} (ما انحسبت بالجدول ولا بنسبة الصح).` : "";
 }
 function drawChart(daily) {
   const box = $("prog-chart");
@@ -725,17 +742,17 @@ function drawChart(daily) {
   const W = Math.max(box.clientWidth || 560, 280), H = 190, L = 48, T = 14, B = 26, pw = W - L - 8, ph = H - T - B, n = daily.length, slot = pw / n, bw = Math.min(28, slot * 0.6), y0 = T + ph;
   const yAt = (p) => T + ph * (1 - p);
   let g = [0, 0.5, 1].map((p) => `<line class="grid" x1="${L}" x2="${W - 8}" y1="${yAt(p)}" y2="${yAt(p)}"/><text class="axis-t" x="${L - 6}" y="${yAt(p) + 4}" text-anchor="end">${pct(p)}%</text>`).join("");
-  const every = Math.max(1, Math.ceil(34 / slot));
+  const every = Math.max(1, Math.ceil(66 / slot));          // the date labels ("3 ديسمبر") are wide: not every bar gets one
   daily.forEach((d, i) => {                                   // the oldest day is on the right (the start is on the right in this page), the newest on the left
     const x = L + pw - (i + 1) * slot + (slot - bw) / 2, h = ph * d.accuracy, y = y0 - h, r = Math.min(4, h / 2), cx = x + bw / 2;
     const bar = h > 0 ? `<path class="mark" d="M${x},${y0} L${x},${y + r} Q${x},${y} ${x + r},${y} L${x + bw - r},${y} Q${x + bw},${y} ${x + bw},${y + r} L${x + bw},${y0} Z"/>` : `<rect class="mark" x="${x}" y="${y0 - 2}" width="${bw}" height="2"/>`;
-    const tip = `${dmy(d.day)}: ${d.attempts} محاولة، ${d.correct} صح (${pct(d.accuracy)}%)`;
+    const tip = `${dmy(d.day)}: ${count(d.attempts, "attempt")}، ${d.correct} صح (${pct(d.accuracy)}%)`;
     g += `<g class="bar" tabindex="0" data-tip="${esc(tip)}" data-x="${cx}" data-y="${y}" aria-label="${esc(tip)}"><rect class="hit" x="${L + pw - (i + 1) * slot}" y="${T}" width="${slot}" height="${ph + B}"/>${bar}</g>`;
     if ((daily.length - 1 - i) % every === 0) g += `<text class="axis-t" x="${cx}" y="${H - 6}" text-anchor="middle">${dmy(d.day)}</text>`;
-    if (i === n - 1) g += `<text class="val-t" x="${cx}" y="${Math.max(y - 5, 11)}" text-anchor="middle">${pct(d.accuracy)}%</text>`;
+    if (i === n - 1 && ![0, 0.5, 1].some((g0) => Math.abs(g0 - d.accuracy) < 0.12)) g += `<text class="val-t" x="${cx}" y="${Math.max(y - 5, 11)}" text-anchor="middle">${pct(d.accuracy)}%</text>`;
   });
   box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">${g}</svg><div class="chart-tip" hidden></div>`;
-  box.setAttribute("aria-label", `الدقة اليومية لآخر ${n} أيام: ` + daily.map((d) => `${dmy(d.day)} ${pct(d.accuracy)}%`).join("، "));
+  box.setAttribute("aria-label", `الدقة اليومية لآخر ${count(n, "day")}: ` + daily.map((d) => `${dmy(d.day)} ${pct(d.accuracy)}%`).join("، "));
   const tipEl = box.querySelector(".chart-tip");
   const showTip = (el) => { tipEl.textContent = el.dataset.tip; tipEl.style.left = Math.min(Math.max(el.dataset.x, 80), W - 80) + "px"; tipEl.style.top = Math.max(Number(el.dataset.y), 30) + "px"; tipEl.hidden = false; };
   box.querySelectorAll(".bar").forEach((el) => { el.onmouseenter = el.onfocus = () => showTip(el); el.onmouseleave = el.onblur = () => { tipEl.hidden = true; }; });
@@ -747,8 +764,8 @@ $("prog-export").onclick = async () => {
   if (!id) return;
   try {
     const r = await api("POST", `/api/profiles/${id}/export`);
-    box.innerHTML = 'انحفظ الملف (<span class="n"></span> محاولة): <span class="p" dir="ltr"></span> – <a download>نزّل نسخة</a>. الاسم مش مكتوب بالملف، بس رقم اللاعب.';
-    box.querySelector(".n").textContent = r.rows; box.querySelector(".p").textContent = r.path; box.querySelector("a").href = `/api/profiles/${id}/export.csv`;
+    box.innerHTML = 'انحفظ الملف (<span class="n"></span>): <span class="p" dir="ltr"></span> – <a download>نزّل نسخة</a>. الاسم مش مكتوب بالملف، بس رقم اللاعب.';
+    box.querySelector(".n").textContent = count(r.rows, "attempt"); box.querySelector(".p").textContent = r.path; box.querySelector("a").href = `/api/profiles/${id}/export.csv`;
   } catch (e) { box.textContent = e.message; }
   box.hidden = false;
 };

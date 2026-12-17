@@ -345,3 +345,28 @@ def test_the_players_data_is_not_tracked_by_git():
     except (OSError, subprocess.SubprocessError):
         return                                                          # no git here: the .gitignore lines above are the check
     assert out.stdout.split() == ["game_data/profiles.json", "game_data/history_abcd1234.jsonl", "game_data/progress_abcd1234.json", "game_data/exports/x.csv"]
+
+
+# ----------------------------------------------------------------------------- the "last attempt" mark and the words of a world
+def test_a_word_with_only_right_attempts_has_a_right_last_attempt(worlds):
+    # why: the progress table once showed a cross for words whose attempts were all right (a wrong placeholder in the screenshot, but the rule is checked here)
+    ids = [worlds[2].words[i].id for i in range(3)]
+    rows = [row(ids[0], True, "2026-12-03 10:00:00"), row(ids[0], True, "2026-12-03 10:01:00"), row(ids[0], True, "2026-12-04 09:00:00"),
+            row(ids[1], True, "2026-12-03 10:02:00"), row(ids[1], False, "2026-12-03 10:03:00"),
+            row(ids[2], False, "2026-12-03 10:04:00"), row(ids[2], True, "2026-12-03 10:05:00"), row(ids[2], False, "2026-12-03 10:06:00", mode="practice")]
+    by = {x["id"]: x for x in stats.compute(rows, worlds)["words"]}
+    assert (by[ids[0]]["wrong"], by[ids[0]]["last_ok"], by[ids[0]]["last_t"]) == (0, True, "2026-12-04 09:00:00")
+    assert by[ids[1]]["last_ok"] is False and by[ids[1]]["last_t"] == "2026-12-03 10:03:00"
+    assert by[ids[2]]["last_ok"] is True                                  # the practice attempt after it does not count
+
+
+def test_every_world_lists_only_its_own_words():
+    # why: the learning tab of a world must show the words of that world (ranges of game_config.json), each word in one world only
+    cfg = logic.load_config()
+    worlds = logic.build_worlds(cfg)
+    seen = set()
+    for wd, conf in zip(worlds, cfg.worlds):
+        assert wd.id == conf["id"] and sorted(wd.word_ids()) == sorted(logic._ids_in(conf["ranges"]))
+        assert not seen & set(wd.word_ids())
+        seen |= set(wd.word_ids())
+    assert len(seen) == 151
