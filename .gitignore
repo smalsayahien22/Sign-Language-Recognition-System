@@ -33,3 +33,6 @@ meeting_pack/
 game_data/
 game_attempts/
 outputs/analysis/tables/word_vectors_cache.npz
+
+# cleanup archive (faces + large files, local only)
+archive/2026-12-cleanup/

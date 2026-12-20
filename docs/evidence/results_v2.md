@@ -23,7 +23,7 @@ Leave-one-signer-out: the test set is the held-out signer (never seen in trainin
 - The cnn_transformer is ~3 points better in top-1 and ~4 in macro-F1 on average; the gap is smaller than the fold-to-fold std, so it is not conclusive with 3 folds and one seed.
 - Signer 02 is the hardest held-out signer for both models.
 - Process exit code 127 for the GRU runs: the Python process crashes natively at interpreter shutdown (after `main()` returns, reproduced with a wrapper that prints after main). It happens only for GRU on CUDA (not with `--device cpu`, not for the CNN-Transformer). All results, artifacts and the model were written before the crash; the three MLflow runs are FINISHED and contain test metrics, 6 artifacts and a logged model. The cause was not investigated further.
-- Earlier runs on split v1 (day-based) are not comparable: see `error_analysis_v1.md`.
+- Earlier runs on split v1 (day-based) are not comparable: the old analysis was moved out of the repo to a local archive (git history keeps it).
 
 ## Reproducibility (same config, same seed, run twice)
 
