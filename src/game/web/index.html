@@ -91,6 +91,7 @@
       <div class="btn-row sub-row">
         <button id="go-learn" class="btn3d btn-secondary mid-cta">تعلّم الكلمات</button>
         <button id="go-progress" class="btn3d btn-secondary mid-cta">تقدّمي</button>
+        <button id="go-free" class="btn3d btn-secondary mid-cta">ترجمة حرة</button>
       </div>
     </section>
     <section class="home-mascot">
@@ -126,6 +127,10 @@
   <main class="levels-main">
     <nav id="world-chips" class="world-chips" aria-label="العوالم"></nav>
     <div id="world-banner" class="world-banner"></div>
+    <div id="sent-tools" class="sent-tools" hidden>
+      <p class="sent-rule">نزّل إيديك لحظة بين كل كلمة والثانية، وبعد ما تخلّص الجملة اضغط "خلصت".</p>
+      <button id="rec-mode" class="btn3d btn-secondary small-btn" aria-pressed="false" title="بيحفظ نقاط الإيدين والجسم (بدون صور) مع الجملة الصح، للقياس">وضع التسجيل للقياس</button>
+    </div>
     <div id="path" class="path"></div>
   </main>
 </div>
@@ -141,10 +146,12 @@
   </header>
   <main class="play-main">
     <div class="word-line">
-      <span class="muted-l">اعمل إشارة</span>
+      <span id="word-label" class="muted-l">اعمل إشارة</span>
       <span id="word" class="word">—</span>
       <span id="challenge" class="flame" hidden title="كلمة تحدّي: نقاطها ×2"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path class="flame-i" d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-8z"/></svg>تحدّي ×2</span>
     </div>
+    <div id="sent-words" class="sent-words" role="list" aria-label="كلمات الجملة" hidden></div>
+    <p id="sent-rule" class="sent-rule" hidden>نزّل إيديك لحظة بين كل كلمة والثانية. بعد ما تخلّص كل الكلمات اضغط "خلصت".</p>
     <div class="stage">
       <!-- المرجع -->
       <section id="ref-card" class="ref-card">
@@ -188,11 +195,13 @@
           <div id="judge" class="overlay" hidden><span class="bubble">عم نقيّم إشارتك…</span></div>
           <div id="rec" class="rec" hidden><span class="dot"></span> تسجيل <span id="rec-left"></span></div>
           <div id="bar" class="bar" hidden><div id="bar-fill"></div></div>
+          <div id="sent-live" class="sent-live" hidden></div>
           <button id="preview-toggle" class="preview-toggle btn3d" title="عكس عرض الكاميرا (للعرض فقط)">العرض: مرآة</button>
           <div id="confetti" class="confetti" aria-hidden="true"></div>
           <div id="banner" class="banner" hidden></div>
         </div>
         <div id="notice" class="notice" hidden></div>
+        <div id="sent-result" class="sent-result" hidden></div>
         <div class="action-row">
           <span id="diag" class="diag-line" hidden></span>
           <div id="practice-nav" class="practice-nav" hidden>
@@ -227,16 +236,52 @@
     </section>
     <section class="result-right">
       <div class="stat-row">
-        <div class="stat green"><div id="st-words" class="n"></div><div>كلمات صح</div></div>
+        <div class="stat green"><div id="st-words" class="n"></div><div id="st-words-l">كلمات صح</div></div>
         <div class="stat red"><div id="st-hearts" class="n"></div><div>قلوب باقية</div></div>
         <div class="stat gold"><div id="st-attempts" class="n"></div><div>محاولات</div></div>
       </div>
-      <h2>كلماتك بهالعالم</h2>
+      <h2 id="res-h">كلماتك بهالعالم</h2>
       <div id="res-words" class="res-words"></div>
       <div class="btn-row">
         <button id="res-next" class="btn3d btn-primary res-btn">رجوع للخريطة</button>
         <button id="again" class="btn3d btn-secondary res-btn">العب مرة ثانية</button>
       </div>
+    </section>
+  </main>
+</div>
+
+<!-- ======================= ترجمة حرة ======================= -->
+<div id="screen-free" class="screen" hidden>
+  <header class="top">
+    <button id="free-back" class="icon-btn" aria-label="رجوع للرئيسية"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+    <span class="brand-name small">ترجمة حرة</span>
+    <span></span>
+  </header>
+  <main class="free-main">
+    <section class="cam-col">
+      <div id="free-pos-msg" class="pos-msg" role="status">…</div>
+      <div id="free-box" class="cam-box bad">
+        <img id="free-cam" alt="الكاميرا">
+        <svg id="free-silhouette" class="silhouette" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
+        <div id="free-overlay" class="overlay" hidden></div>
+        <div id="free-rec" class="rec" hidden><span class="dot"></span> عم بسجّل إشارة</div>
+      </div>
+      <p class="sent-rule">اضغط "ابدأ"، وأشّر كلمة كلمة، ونزّل إيديك لحظة بين كل كلمة والثانية. الكلمة بتنكتب لما الموديل يكون متأكد 50% أو أكثر.</p>
+    </section>
+    <section class="free-side">
+      <div class="prog-card free-card">
+        <h2>الجملة</h2>
+        <div id="free-text" class="free-text" aria-live="polite"></div>
+        <div id="free-pending" class="free-pending" hidden></div>
+        <div id="free-alts" class="free-alts" hidden></div>
+      </div>
+      <div class="free-buttons">
+        <button id="free-start" class="btn3d btn-primary mid-cta" disabled>ابدأ</button>
+        <button id="free-undo" class="btn3d btn-secondary mid-cta">تراجع</button>
+        <button id="free-clear" class="btn3d btn-secondary mid-cta">مسح</button>
+        <button id="free-speak" class="btn3d btn-secondary mid-cta">انطق</button>
+      </div>
+      <span id="free-voice" class="set-note"></span>
     </section>
   </main>
 </div>
@@ -318,7 +363,7 @@
       <section class="prog-card">
         <h2>الدقة اليومية</h2>
         <div id="prog-chart" class="chart" role="img"></div>
-        <p class="chart-note">كل عمود يوم: ارتفاعه نسبة الإشارات الصح (اللعب العادي بس). مرّر الماوس فوق العمود لتشوف عدد المحاولات. الأقدم عالطرف اليمين.</p>
+        <p class="chart-note">كل عمود يوم: ارتفاعه نسبة الإشارات والجمل الصح (اللعب العادي بس). مرّر الماوس فوق العمود لتشوف عدد المحاولات. الأقدم عالطرف اليمين.</p>
         <details class="chart-table"><summary>عرض كجدول</summary><table id="prog-daily"></table></details>
       </section>
       <section class="prog-card">
@@ -327,8 +372,12 @@
         <p class="chart-note">الكلمات اللي غلطت فيها أكثر (جرّبتها مرتين على الأقل).</p>
       </section>
     </div>
+    <section id="prog-sent" class="prog-card">
+      <h2>الجمل</h2>
+      <div id="prog-sent-body" class="sent-stats"></div>
+    </section>
     <section class="prog-card">
-      <h2>كل كلمة</h2>
+      <h2>كل كلمة وكل جملة</h2>
       <div class="table-wrap"><table id="prog-table" class="word-table"></table></div>
       <p id="prog-practice" class="chart-note"></p>
     </section>

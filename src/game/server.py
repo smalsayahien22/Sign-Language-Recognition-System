@@ -15,6 +15,12 @@ page is connected.
 WebSocket /ws  server -> page, ~15 times per second: {"type":"tick","frame":<base64 JPEG, mirrored, with the keypoints>,"state":{...}};
 once per attempt: {"type":"result","result":{...incl. "diagnostics"}}; on a bad command: {"type":"error","message":...}.
 page -> server: {"cmd":"select_world","world":id} | {"cmd":"start_attempt","word":id?} | {"cmd":"restart"} | {"cmd":"abandon"} | {"cmd":"state"}
+  sentences: {"cmd":"finish_attempt"} ("خلصت": ends the recording of a sentence) | {"cmd":"start_record","sentence":id} (records a sentence for the measurement)
+  free translation: {"cmd":"free_start"} | {"cmd":"free_stop"} | {"cmd":"free_undo"} | {"cmd":"free_clear"} | {"cmd":"free_add","word":id} | {"cmd":"free_replace","index":n,"word":id}
+
+Sentences (sentences.py, the "sentences" world of game_config.json): the recording lasts until "finish" or max_record_seconds (15 s); the signs are found while recording
+(AutoSegmenter, the player lowers the hands between the words) and ALL of them are kept, the words of the sentence are matched to them in order (sentences.align),
+each word is judged by the star rule of the words. The plan B "word_by_word" (config) gives every word a window of its own. The normal worlds still use only the longest sign.
 HTTP: / (the page), /api/worlds, /api/state, /api/config (position box), /api/reference/{word}?mode=video|skeleton (frames of the reference sign).
 """
 import argparse
@@ -38,11 +44,12 @@ import live_demo as ld  # noqa: E402
 import prepare_data as pp  # noqa: E402
 import sign_logic as sl  # noqa: E402
 from game import calibration as cal, camera_quality as cq, cameras as cams, logic, readiness, variants  # noqa: E402
-from game import profiles as prof, settings as gset, stats as gstats  # noqa: E402
+from game import profiles as prof, sentences as sent, settings as gset, stats as gstats  # noqa: E402
 
 ROOT = HERE.parent.parent
 DEFAULT_CHECKPOINT = ROOT / "outputs" / "runs" / "final_all_persons_cnn_transformer_noflip_n23" / "best.pt"
 DEFAULT_ATTEMPTS = ROOT / "game_attempts"
+DEFAULT_RECORDINGS = ROOT / "sentence_recordings"           # keypoints of sentences recorded for the measurement (no pictures), see scripts/sentence_eval.py
 WEB = HERE / "web"
 TOP_K = 10
 
@@ -53,13 +60,18 @@ class Engine:
     camera_cli, cameras, camera_sel, camera_reason, camera_missing, _reopen = None, [], None, "", None, False
     calib_cfg = dict(dataset_view="mirrored", hold_seconds=2.0, auto_prompt=True)
     profiles, profile, hand_cli = None, None, None            # the player profiles (profiles.py); None = single player without profiles
+    sentence_world, free, free_text, record_dir = None, None, None, None      # the sentences world (sentences.py), the free translation session and its text
 
     def __init__(self, checkpoint=DEFAULT_CHECKPOINT, cfg=None, camera=None, video=None, dominant_hand=None,
                  progress_path=None, names_path=None, preview_width=None, attempts_dir=DEFAULT_ATTEMPTS, reference=None,
-                 resolution=(1280, 720), jpeg_quality=None, stream_fps=None, auto_tune=None, preview=None, settings_path=None, profiles=None):
+                 resolution=(1280, 720), jpeg_quality=None, stream_fps=None, auto_tune=None, preview=None, settings_path=None, profiles=None,
+                 recordings_dir=None):
         self.cfg = cfg or logic.load_config()
         self.names = ld.load_names(names_path)
         self.worlds = logic.build_worlds(self.cfg, {k: list(v) for k, v in self.names.items()})
+        self.sentence_world = sent.build_world(self.cfg, {w.id: w for wd in self.worlds for w in wd.words})
+        self.free, self.free_text = None, sent.FreeText(self.cfg.sentences.get("free_min_conf", 0.5))
+        self.record_dir = Path(recordings_dir) if recordings_dir else DEFAULT_RECORDINGS
         self.progress = logic.Progress(progress_path)
         self.model, self.classes = ld.load_model(checkpoint)
         self.variants = variants.Variants(self.cfg.orientation, self.cfg.duration)
@@ -131,6 +143,22 @@ class Engine:
                     self.restart()
                 elif cmd == "abandon":
                     self.abandon()
+                elif cmd == "finish_attempt":
+                    self.finish_attempt()
+                elif cmd == "start_record":
+                    self.start_record(msg.get("sentence"))
+                elif cmd == "free_start":
+                    self.free_start()
+                elif cmd == "free_stop":
+                    self.free_stop()
+                elif cmd == "free_undo":
+                    self.free_text.undo()
+                elif cmd == "free_clear":
+                    self.free_text.clear()
+                elif cmd == "free_add":
+                    self.free_text.add(str(msg.get("word")))
+                elif cmd == "free_replace":
+                    self.free_text.replace(int(msg.get("index", -1)), str(msg.get("word")))
                 elif cmd == "select_camera":
                     self.select_camera(msg.get("name"))
                 elif cmd == "refresh_cameras":
@@ -210,14 +238,14 @@ class Engine:
         with self.lock:
             progress = self.progress if self.profile and self.profile["id"] == pid else logic.Progress(self.profiles.progress_path(pid))
             best, pts = dict(progress.data["best_stars"]), progress.data["total_points"]
-        return gstats.compute(self.profiles.read_history(pid), self.worlds, best, pts)
+        return gstats.compute(self.profiles.read_history(pid), self.worlds, best, pts, sentences=self.sentence_world)
 
     def profile_csv(self, pid):
         self._need_profiles()
         p = self.profiles.get(pid)
         if p is None:
             raise prof.ProfileError("لاعب غير موجود")
-        return gstats.csv_text(p, self.profiles.read_history(pid), self.worlds)
+        return gstats.csv_text(p, self.profiles.read_history(pid), self.worlds, sentences=self.sentence_world)
 
     def export_csv_file(self, pid):
         """Save the CSV into game_data/exports/ (the page also offers it as a download). Returns the path."""
@@ -239,10 +267,17 @@ class Engine:
         if self.profiles is None or self.profile is None:
             return
         practice = self.round.practice
-        self.profiles.append_history(self.profile["id"], dict(
+        row = dict(
             t=time.strftime("%Y-%m-%d %H:%M:%S"), mode="practice" if practice else "play", world=self.round.world.id, word=word.id,
             success=bool(rd["success"]), stars=int(rd["stars"]), points=0 if practice else int(rd["points"]), target_prob=rd["target_prob"],
-            target_rank=rd["target_rank"], predicted=(rd["predicted"] or {}).get("id", ""), valid=not rd.get("invalid"), saved_as=rd["saved_as"]))
+            target_rank=rd["target_rank"], predicted=(rd["predicted"] or {}).get("id", ""), valid=not rd.get("invalid"), saved_as=rd["saved_as"])
+        if isinstance(self.round, sent.SentenceRound):                 # a sentence: how many of its words were right, how many signs were found
+            row.update(kind="sentence", mode="record" if self.round.record else row["mode"])
+            d = rd.get("sentence")
+            if d:
+                row.update(words_total=d["n"], words_correct=d["n_ok"], segments=d["n_segments"], all_ok=bool(d["all_ok"]),
+                           per_word=[dict(id=w["id"], ok=bool(w["ok"]), stars=w["stars"], pred=(w["predicted"] or {}).get("id", "")) for w in d["words"]])
+        self.profiles.append_history(self.profile["id"], row)
 
     # ------------------------------------------------------------------ which camera
     def refresh_cameras(self):
@@ -322,6 +357,8 @@ class Engine:
         return shown_selfie != dataset_selfie
 
     def _world(self, wid):
+        if self.sentence_world is not None and wid == self.sentence_world.id:
+            return self.sentence_world
         w = next((w for w in self.worlds if w.id == wid), None)
         if w is None:
             raise ValueError(f"unknown world {wid!r}")
@@ -330,27 +367,47 @@ class Engine:
     def _running(self):
         return self.phase in ("countdown", "recording", "evaluating")
 
+    def _busy(self):
+        return self._running() or self.free is not None
+
     def select_world(self, wid):
-        if self._running():
+        if self._busy():
             raise RuntimeError("an attempt is running")
         self._require_profile()
         w = self._world(wid)
-        if wid not in self.progress.unlocked(self.worlds, self.cfg):
+        is_sentences = self.sentence_world is not None and w is self.sentence_world
+        if not is_sentences and wid not in self.progress.unlocked(self.worlds, self.cfg):         # the sentences world is always open
             raise ValueError(f"world {wid!r} is locked")
         self._close_round()
-        self.round, self._recorded, self.phase, self.last_result, self.notice = logic.Round(w, self.cfg), False, "idle", None, None
+        rnd = sent.SentenceRound(w, self.cfg) if is_sentences else logic.Round(w, self.cfg)
+        self.round, self._recorded, self.phase, self.last_result, self.notice = rnd, False, "idle", None, None
 
     def restart(self):
         if self.round is None:
             raise ValueError("no round")
         if self.round.practice:
+            if getattr(self.round, "record", False):
+                return self.start_record(self.round.practice_word.id)
             return self.start_practice(self.round.practice_word.id)
         self.select_world(self.round.world.id)
+
+    def start_record(self, sid):
+        """Record ONE sentence for the measurement (scripts/sentence_eval.py): the same camera, position box, countdown and judging as the sentences world, but no
+        hearts, no points, no stars; the keypoints of every recording (no pictures) are saved into sentence_recordings/ with the right sentence."""
+        if self._busy():
+            raise RuntimeError("an attempt is running")
+        self._require_profile()
+        sw = self.sentence_world
+        item = sw.by_id(sid) if sw is not None else None
+        if item is None:
+            raise ValueError(f"unknown sentence {sid!r}")
+        self._close_round()
+        self.round, self._recorded, self.phase, self.last_result, self.notice = sent.SentenceRound(sw, self.cfg, practice_word=item, record=True), False, "idle", None, None
 
     def start_practice(self, wid):
         """Free practice of one word (the learning page): the same camera, position box, countdown and judging, but no hearts, no points, no stars,
         no unlocking. Any word can be practised, also one of a locked world."""
-        if self._running():
+        if self._busy():
             raise RuntimeError("an attempt is running")
         self._require_profile()
         found = next(((w, wd) for wd in self.worlds for w in wd.words if w.id == wid), None)
@@ -377,11 +434,34 @@ class Engine:
             raise ValueError(f"الوضعية مش جاهزة: {self.ready.message}")
         self.notice = None
         self._attempt = dict(stage="countdown", t0=None, t1=None, ready=[], frames=[], word=self.round.current_word, bad_since=None,
-                             ready_at_start=self.ready.to_dict())
+                             ready_at_start=self.ready.to_dict(), kind="word")
+        if isinstance(self.round, sent.SentenceRound):
+            self._attempt.update(self._sentence_attempt_fields(self.round.current_word))
         self.phase = "countdown"
         self.time_left = self.cfg.countdown_seconds
         if self.cfg.countdown_seconds <= 0:
-            self._attempt["stage"], self.phase, self.time_left = "recording", "recording", self.cfg.attempt_seconds
+            self._begin_recording(self._attempt, 0.0)
+            self.phase, self.time_left = "recording", self._attempt_seconds()
+
+    def finish_attempt(self):
+        """The player says 'خلصت': the recording of a sentence ends (after min_record_seconds at the earliest)."""
+        att = self._attempt
+        if att is None or att.get("kind") != "sentence" or att["stage"] != "recording":
+            raise RuntimeError("no sentence is being recorded")
+        att["finish"] = True
+
+    def _sentence_attempt_fields(self, item):
+        sc = self.cfg.sentences
+        mode = sc.get("mode", "continuous")
+        return dict(kind="sentence", mode=mode, n_expected=len(item.word_ids), finish=False, windows=[], win_frames=[], win_t0=None, wi=0, gap_until=None,
+                    n_found=0, seg=None, prev=None, prev_t=None, level=None)
+
+    def _attempt_seconds(self):
+        """Length of the recording shown on the page: the attempt of a word, the maximum of a sentence, or the window of one word of a sentence (plan B)."""
+        sc = self.cfg.sentences
+        if isinstance(self.round, sent.SentenceRound):
+            return float(sc.get("word_window_seconds", 5)) if sc.get("mode") == "word_by_word" else float(sc.get("max_record_seconds", 15))
+        return self.cfg.attempt_seconds
 
     def _close_round(self):
         """Save the progress of a finished or abandoned round once."""
@@ -394,7 +474,7 @@ class Engine:
     def state_dict(self):
         with self.lock:
             r = self.round
-            return dict(phase=self.phase, time_left=round(max(self.time_left, 0.0), 2), attempt_seconds=self.cfg.attempt_seconds,
+            return dict(phase=self.phase, time_left=round(max(self.time_left, 0.0), 2), attempt_seconds=self._attempt_seconds(),
                         countdown_seconds=self.cfg.countdown_seconds, ready=self.ready.to_dict(), notice=self.notice,
                         round=r.to_dict() if r else None, total_points=self.progress.data["total_points"],
                         camera_fps=round(self.info["camera_fps"], 1), camera=self.info["camera"], proc_fps=round(self.info["proc_fps"], 1),
@@ -402,7 +482,8 @@ class Engine:
                         hand_out=bool(self.hand_out_now and self.phase == "recording"), error=self.error,
                         preview=self.preview, ref_flip=self.reference_flip(), calibration=self._calibration_dict(), camera_profile=self._profile_dict(),
                         camera_name=self.info.get("camera_name", ""), camera_list=self._camera_list(), camera_reason=self.camera_reason, camera_missing=self.camera_missing,
-                        profile=self._profile_tag(public=True), profiles_enabled=self.profiles is not None)
+                        profile=self._profile_tag(public=True), profiles_enabled=self.profiles is not None,
+                        sentence_live=self._sentence_live(), free=self._free_dict())
 
     def _calibration_dict(self):
         show = self.calib_active or (self.calib is not None and time.monotonic() < self.calib_show_until)
@@ -425,10 +506,17 @@ class Engine:
     def worlds_payload(self):
         with self.lock:
             unlocked = set(self.progress.unlocked(self.worlds, self.cfg))
-            return [dict(id=w.id, number=i + 1, name_ar=w.name_ar, name_en=w.name_en, unlocked=w.id in unlocked,
-                         completion=round(self.progress.world_completion(w), 3),
-                         words=[dict(id=x.id, ar=x.ar, en=x.en, challenge=x.challenge, acc=round(x.mean_acc, 3),
-                                     best_stars=self.progress.data["best_stars"].get(x.id, 0)) for x in w.words]) for i, w in enumerate(self.worlds)]
+            out = [dict(id=w.id, number=i + 1, name_ar=w.name_ar, name_en=w.name_en, unlocked=w.id in unlocked,
+                        completion=round(self.progress.world_completion(w), 3),
+                        words=[dict(id=x.id, ar=x.ar, en=x.en, challenge=x.challenge, acc=round(x.mean_acc, 3),
+                                    best_stars=self.progress.data["best_stars"].get(x.id, 0)) for x in w.words]) for i, w in enumerate(self.worlds)]
+            sw = self.sentence_world
+            if sw is not None:                                                   # the sentences world: always open, its "words" are the sentences
+                out.append(dict(id=sw.id, number=len(out) + 1, kind="sentences", name_ar=sw.name_ar, name_en=sw.name_en, unlocked=True,
+                                completion=round(self.progress.world_completion(sw), 3), mode=sw.settings.get("mode", "continuous"),
+                                words=[dict(id=x.id, ar=x.ar, en=x.en, challenge=False, acc=round(x.mean_acc, 3), parts=[dict(p) for p in x.parts],
+                                            best_stars=self.progress.data["best_stars"].get(x.id, 0)) for x in sw.words]))
+            return out
 
     def _result_dict(self, res, top, diagnostics, saved):
         nm = lambda c: dict(id=c, ar=self.names.get(c, (c, c))[0], en=self.names.get(c, (c, c))[1]) if c else None
@@ -454,16 +542,17 @@ class Engine:
         # the hands were already up during the countdown (level would be nonsense): use the default
         return level if level is not None and 0.4 <= level <= 1.2 else default
 
-    def _cut(self, frames, raise_level):
-        """The sign inside the recording: the longest segment of the automatic segmentation, else the whole recording.
-        Returns (segment frames, found, start index, end index)."""
+    def _signal(self, f, prev, prev_t):
+        """(drop, state, speed) of one frame for the automatic segmentation (sign_logic.motion_signal)."""
+        if f["pose_found"]:
+            return sl.motion_signal(f["pose"], f["hands"], f["found"], self.wh, prev, None if prev_t is None else f["t"] - prev_t)
+        return np.full(2, np.nan, np.float32), prev, 0.0
+
+    def _segments_all(self, frames, raise_level):
+        """ALL the signs of a recording, in order: [(index of the first frame, frames of the sign), ...]. A sentence uses all of them."""
         seg_obj, prev, prev_t, segs = sl.AutoSegmenter(sl.AutoParams(raise_level=raise_level)), None, None, []
         for f in frames:
-            if f["pose_found"]:
-                drop, prev, speed = sl.motion_signal(f["pose"], f["hands"], f["found"], self.wh, prev,
-                                                     None if prev_t is None else f["t"] - prev_t)
-            else:
-                drop, speed = np.full(2, np.nan, np.float32), 0.0
+            drop, prev, speed = self._signal(f, prev, prev_t)
             prev_t = f["t"]
             s = seg_obj.push(f, drop, speed)
             if s:
@@ -471,15 +560,20 @@ class Engine:
         tail = seg_obj.flush()
         if tail:
             segs.append(tail)
+        return [(next(i for i, f in enumerate(frames) if f is seg[0]), seg) for seg in segs]
+
+    def _cut(self, frames, raise_level):
+        """The sign inside the recording of a word: the longest segment of the automatic segmentation, else the whole recording.
+        Returns (segment frames, found, start index, end index)."""
+        segs = self._segments_all(frames, raise_level)
         if not segs:
             return frames, False, 0, len(frames)
-        best = max(segs, key=len)
-        i0 = next(i for i, f in enumerate(frames) if f is best[0])
+        i0, best = max(segs, key=lambda x: len(x[1]))
         return best, True, i0, i0 + len(best)
 
-    def _predict(self, raw, word):
-        """Top words of the cut sign for the requested word: with the optional automatic orientation (as played / mirrored: the one that gives the
-        requested word the higher probability) and duration normalisation (variants.py). Returns (top list, info for the diagnostics panel)."""
+    def _probs(self, raw, word):
+        """Probabilities (all classes) of the cut sign for the requested word: with the optional automatic orientation (as played / mirrored: the one that gives
+        the requested word the higher probability) and duration normalisation (variants.py). Returns (probabilities or None, info for the diagnostics panel)."""
         s = pp.preprocess_arrays(raw["pose"], raw["hands"], raw["hand_found"], raw["frame_wh"], raw["pose_found"], raw["hand_label"],
                                  timestamps=raw.get("timestamps"))
         v = self.variants
@@ -489,11 +583,17 @@ class Engine:
         P, orients, vi = v.classify(self.model, s, word)
         k = self.classes.index(word)
         pick = v.pick(P, k)
-        p = P[pick]
-        top_i = np.argsort(-p)[:TOP_K]
         info.update(orientation=("side" if v.auto_orientation and word in v.side else orients[pick]), warped_to=vi["warped_to"], p_as_played=round(float(P[0, k]), 4),
                     p_mirrored=round(float(P[1, k]), 4) if len(orients) > 1 else None)
-        return [(self.classes[int(i)], float(p[i])) for i in top_i], info
+        return P[pick], info
+
+    def _top(self, p, k=TOP_K):
+        return [(self.classes[int(i)], float(p[i])) for i in np.argsort(-p)[:k]]
+
+    def _predict(self, raw, word):
+        """Top words of the cut sign for the requested word (see _probs). Returns (top list, info for the diagnostics panel)."""
+        p, info = self._probs(raw, word)
+        return (None if p is None else self._top(p)), info
 
     def _diagnostics(self, frames, seg, found, i0, i1, raw_seg):
         """Numbers for the diagnostics panel of the page."""
@@ -518,21 +618,27 @@ class Engine:
         p = self.cam_profile
         return "unknown" if not p or p.get("raw_mirrored") is None else ("mirrored" if p["raw_mirrored"] else "normal")
 
-    def _save_attempt(self, word, frames, result_dict, diagnostics, att):
-        if self.attempts_dir is None or len(frames) < 2:
+    def _save_attempt(self, word, frames, result_dict, diagnostics, att, directory=None, extra=None):
+        """The keypoints of the attempt (no pictures). A recording for the measurement goes to `directory` (sentence_recordings/) with the right sentence in `extra`."""
+        directory = Path(directory) if directory is not None else self.attempts_dir
+        if directory is None or len(frames) < 2:
             return None
-        self.attempts_dir.mkdir(parents=True, exist_ok=True)
-        f = self.attempts_dir / f"{time.strftime('%Y%m%d_%H%M%S')}_{word.id}_{'ok' if result_dict['success'] else 'fail'}.npz"
+        directory.mkdir(parents=True, exist_ok=True)
+        record = bool(extra) and getattr(self.round, "record", False)
+        f = directory / f"{time.strftime('%Y%m%d_%H%M%S')}_{word.id}_{'rec' if record else 'ok' if result_dict['success'] else 'fail'}.npz"
         raw = sl.stack_frames(frames, self.wh, 30.0)
-        np.savez_compressed(f, **raw, target=np.array(word.id), result=np.array(json.dumps(result_dict, ensure_ascii=False)),
+        np.savez_compressed(f, **raw, **(extra or {}), target=np.array(word.id), result=np.array(json.dumps(result_dict, ensure_ascii=False)),
                             diagnostics=np.array(json.dumps(diagnostics)), ready_at_start=np.array(json.dumps(att["ready_at_start"])),
                             segment=np.array([diagnostics["segment_start"], diagnostics["segment_end"]]),
-                            profile=np.array(json.dumps(self._profile_tag(), ensure_ascii=False)), mode=np.array("practice" if self.round.practice else "play"),
+                            profile=np.array(json.dumps(self._profile_tag(), ensure_ascii=False)),
+                            mode=np.array("record" if record else "practice" if self.round.practice else "play"),
                             settings=np.array(json.dumps(dict(source="game", input_flipped_before_mediapipe=self.flipped, raw_camera=self._raw_camera_text(),
                                                               frame_wh=list(self.wh), format="features_v2 (+timestamps)"))))
         return f.name
 
     def _finish_attempt(self, att):
+        if att.get("kind") == "sentence":
+            return self._finish_sentence(att)
         word, frames = att["word"], att["frames"]
         level = self._calibrated_level(att["ready"])
         seg, found, i0, i1 = self._cut(frames, level)
@@ -582,6 +688,13 @@ class Engine:
             self._attempt, self.phase, self.time_left = None, "idle", 0.0
             self.notice = f"انلغت المحاولة: {why}"
 
+    def _begin_recording(self, att, ts):
+        """The countdown is over. A sentence calibrates the 'raised hand' level from the frames of the countdown and starts the live search of the signs."""
+        att["stage"], att["t1"] = "recording", ts
+        if att.get("kind") == "sentence":
+            att["level"] = self._calibrated_level(att["ready"])
+            att["seg"] = sl.AutoSegmenter(sl.AutoParams(raise_level=att["level"]))
+
     def _advance_attempt(self, att, ts, fr):
         cfg = self.cfg
         if att["stage"] == "countdown":
@@ -595,9 +708,11 @@ class Engine:
                 if ts - att["bad_since"] >= cfg.position.get("cancel_after_seconds", 0.7):
                     return self._cancel(att, self.ready.message)
             if ts - att["t0"] >= cfg.countdown_seconds:
-                att["stage"], att["t1"] = "recording", ts
+                self._begin_recording(att, ts)
                 with self.lock:
-                    self.phase, self.time_left = "recording", cfg.attempt_seconds
+                    self.phase, self.time_left = "recording", self._attempt_seconds()
+        elif att.get("kind") == "sentence":
+            self._advance_sentence(att, ts, fr)
         else:
             att["t1"] = ts if att["t1"] is None else att["t1"]
             att["frames"].append(fr)
@@ -606,6 +721,197 @@ class Engine:
                 with self.lock:
                     self.phase = "evaluating"
                 self._finish_attempt(att)
+
+    # ------------------------------------------------------------------ sentences
+    def _feed_signs(self, att, fr):
+        """Live search of the signs while a sentence is recorded (only to tell the player 'word 2 of 3'; the final signs come from _segments_all)."""
+        drop, att["prev"], speed = self._signal(fr, att["prev"], att["prev_t"])
+        att["prev_t"] = fr["t"]
+        if att["seg"].push(fr, drop, speed):
+            att["n_found"] += 1
+
+    def _advance_sentence(self, att, ts, fr):
+        sc = self.cfg.sentences
+        att["t1"] = ts if att["t1"] is None else att["t1"]
+        att["frames"].append(fr)
+        min_s = float(sc.get("min_record_seconds", 1.5))
+        if att["mode"] != "word_by_word":                              # one recording for the whole sentence, ended by 'خلصت' or by the maximum
+            self._feed_signs(att, fr)
+            elapsed = ts - att["t1"]
+            limit = float(sc.get("max_record_seconds", 15))
+            self.time_left = limit - elapsed
+            if elapsed >= limit or (att["finish"] and elapsed >= min_s):
+                with self.lock:
+                    self.phase = "evaluating"
+                self._finish_attempt(att)
+            return
+        # plan B: a window of its own for every word
+        win, gap = float(sc.get("word_window_seconds", 5)), float(sc.get("word_gap_seconds", 1.5))
+        if att["gap_until"] is not None:
+            if ts < att["gap_until"]:
+                self.time_left = win
+                return
+            att["gap_until"], att["win_t0"], att["finish"] = None, None, False
+        att["win_t0"] = ts if att["win_t0"] is None else att["win_t0"]
+        att["win_frames"].append(fr)
+        elapsed = ts - att["win_t0"]
+        self.time_left = win - elapsed
+        if elapsed >= win or (att["finish"] and elapsed >= min_s):
+            att["windows"].append(att["win_frames"])
+            att["win_frames"], att["finish"], att["wi"] = [], False, att["wi"] + 1
+            if att["wi"] >= att["n_expected"]:
+                with self.lock:
+                    self.phase = "evaluating"
+                self._finish_attempt(att)
+            else:
+                att["gap_until"] = ts + gap
+
+    def _sentence_live(self):
+        """What the page shows while a sentence is recorded: how many signs were found, which word is next, whether a sign is going on now."""
+        att = self._attempt
+        if att is None or att.get("kind") != "sentence":
+            return None
+        n = att["n_expected"]
+        if att["mode"] == "word_by_word":
+            return dict(mode=att["mode"], n=n, found=att["wi"], current=min(att["wi"] + 1, n), recording=att["stage"] == "recording" and att["gap_until"] is None,
+                        gap=att["gap_until"] is not None, stage=att["stage"], can_finish=att["stage"] == "recording" and att["gap_until"] is None)
+        seg = att.get("seg")
+        found, going = att["n_found"], bool(seg is not None and seg.recording)
+        return dict(mode=att["mode"], n=n, found=found, current=min(found + 1, n), recording=going, gap=False, stage=att["stage"], can_finish=att["stage"] == "recording")
+
+    def _nm(self, c):
+        return dict(id=c, ar=self.names.get(c, (c, c))[0], en=self.names.get(c, (c, c))[1]) if c else None
+
+    def _finish_sentence(self, att):
+        """Judge a sentence: the words are matched, in order, to the signs found; every word is judged by the star rule of the words (logic.evaluate)."""
+        item, frames, cfg, sc = att["word"], att["frames"], self.cfg, self.cfg.sentences
+        level, ids, n = att["level"], list(item.word_ids), len(item.word_ids)
+        if att["mode"] != "word_by_word":
+            segs = self._segments_all(frames, level)
+        else:
+            segs = []
+            for w in att["windows"]:
+                seg, found, i0, i1 = self._cut(w, level) if len(w) >= 2 else (w, False, 0, len(w))
+                segs.append((next((i for i, f in enumerate(frames) if seg and f is seg[0]), 0), seg))
+        seg_all = [f for _, sg in segs for f in sg]
+        i0 = segs[0][0] if segs else 0
+        i1 = segs[-1][0] + len(segs[-1][1]) if segs else len(frames)
+        out_frac = float(np.mean([f.get("hand_out", False) for f in seg_all])) if seg_all else 0.0
+        if out_frac >= cfg.position.get("hand_out_max_fraction", 0.10):
+            return self._invalid_attempt(att, frames, seg_all, bool(segs), i0, i1, out_frac, level)
+        raws = [sl.stack_frames(sg, self.wh, 30.0) if len(sg) >= 2 else None for _, sg in segs]
+        m = len(raws)
+        probs = {}                                                          # (word i, sign j) -> (probabilities, info): each word has its own orientation choice
+        for i, wid in enumerate(ids):
+            for j, raw in enumerate(raws):
+                if raw is not None and (att["mode"] != "word_by_word" or i == j):
+                    probs[i, j] = self._probs(raw, wid)
+        P = [[(float(probs[i, j][0][self.classes.index(wid)]) if (i, j) in probs and probs[i, j][0] is not None else 0.0) for j in range(m)] for i, wid in enumerate(ids)]
+        pairs = list(range(n)) if att["mode"] == "word_by_word" else sent.align(P)
+        results, words_out = [], []
+        for i, wid in enumerate(ids):
+            part, j = item.parts[i], pairs[i] if pairs[i] is not None and pairs[i] < m else None
+            p = probs[i, j][0] if j is not None and (i, j) in probs else None
+            if p is None:
+                res, top = sent.failed_result(wid, part["challenge"]), []
+            else:
+                top = self._top(p)
+                res = logic.evaluate(top, wid, cfg, part["challenge"])
+            results.append(res)
+            words_out.append(dict(id=wid, ar=part["ar"], en=part["en"], ok=res.success, stars=res.stars, points=res.points, prob=round(res.target_prob, 4),
+                                  rank=res.target_rank, predicted=self._nm(res.predicted), found=p is not None,
+                                  segment=None if j is None else [segs[j][0], segs[j][0] + len(segs[j][1])],
+                                  top3=[dict(**self._nm(c), prob=round(q, 4)) for c, q in top[:3]]))
+        sres, det = sent.score_sentence(item.id, results, sc)
+        diag = self._diagnostics(frames, seg_all, bool(segs), i0, i1, None)
+        diag.update(raise_level=round(level, 2), signs_found=m, words_expected=n, sentence_mode=att["mode"])
+        practice, record = self.round.practice, getattr(self.round, "record", False)
+        detail = dict(det, words=words_out, n_segments=m, mode=att["mode"], signs=[[a, a + len(sg)] for a, sg in segs])
+        with self.lock:
+            self.round.submit(sres)
+            self.round.detail = detail
+            if self.round.status != "playing":
+                self._close_round()
+            rd = dict(success=sres.success, stars=sres.stars, points=0 if practice else sres.points, practice=practice, record=record, challenge=False,
+                      target=dict(id=item.id, ar=item.ar, en=item.en), predicted=None, target_prob=round(sres.target_prob, 4), target_rank=0,
+                      nearest_wrong=None, nearest_wrong_prob=0.0, top3=[], sign_found=bool(segs), segment_frames=len(seg_all), diagnostics=diag, saved_as=None,
+                      round=self.round.to_dict(), sentence=detail)
+        rd["saved_as"] = self._save_attempt(item, frames, rd, diag, att, directory=self.record_dir if record else None,
+                                            extra=dict(expected=np.array(json.dumps(ids)), expected_text=np.array(item.ar), signs=np.array(detail["signs"], np.int32).reshape(-1, 2),
+                                                       sentence_mode=np.array(att["mode"]), raise_level=np.float32(level)))
+        self._log_attempt(item, rd)
+        with self.lock:
+            self.last_result = rd
+            self.result_seq += 1
+            self._attempt, self.phase, self.time_left = None, "result", 0.0
+
+    # ------------------------------------------------------------------ free translation
+    def _free_active(self):
+        return self.free is not None
+
+    def free_start(self):
+        """'ابدأ': the position box must be green; 3 seconds with relaxed hands (calibrates the raised-hand level), then the signs are found continuously."""
+        if self.calib_active:
+            raise RuntimeError("المعايرة شغّالة: ارفع إيدك اليمين فوق راسك أو اضغط تخطّي")
+        if self._running() or self.free is not None:
+            raise RuntimeError("an attempt is already running")
+        if self.round is not None:
+            raise RuntimeError("اخرج من اللعبة أول")
+        if not self.ready.ok:
+            raise ValueError(f"الوضعية مش جاهزة: {self.ready.message}")
+        self.notice = None
+        self.free = dict(stage="countdown", t0=None, time_left=self.cfg.countdown_seconds, ready=[], bad_since=None, seg=None, prev=None, prev_t=None, level=None)
+
+    def free_stop(self):
+        fs = self.free
+        if fs is None:
+            return
+        tail = fs["seg"].flush() if fs.get("seg") is not None else None
+        self.free = None
+        if tail:
+            self._free_sign(tail)
+
+    def _free_dict(self):
+        fs, ft = self.free, self.free_text
+        if ft is None:
+            return None
+        seg = fs.get("seg") if fs else None
+        return dict(ft.to_dict(self.names), active=fs is not None, stage=fs["stage"] if fs else "off", time_left=round(max(fs["time_left"], 0.0), 2) if fs else 0.0,
+                    recording=bool(seg is not None and seg.recording))
+
+    def _advance_free(self, ts, fr):
+        fs, cfg = self.free, self.cfg
+        if fs["stage"] == "countdown":
+            fs["t0"] = ts if fs["t0"] is None else fs["t0"]
+            fs["ready"].append(fr)
+            fs["time_left"] = cfg.countdown_seconds - (ts - fs["t0"])
+            if self.ready.ok:
+                fs["bad_since"] = None
+            else:
+                fs["bad_since"] = ts if fs["bad_since"] is None else fs["bad_since"]
+                if ts - fs["bad_since"] >= cfg.position.get("cancel_after_seconds", 0.7):
+                    with self.lock:
+                        self.free, self.notice = None, f"انلغى البدء: {self.ready.message}"
+                    return
+            if ts - fs["t0"] >= cfg.countdown_seconds:
+                fs["level"] = self._calibrated_level(fs["ready"])
+                fs["seg"], fs["stage"] = sl.AutoSegmenter(sl.AutoParams(raise_level=fs["level"])), "running"
+            return
+        drop, fs["prev"], speed = self._signal(fr, fs["prev"], fs["prev_t"])
+        fs["prev_t"] = fr["t"]
+        seg = fs["seg"].push(fr, drop, speed)
+        if seg:
+            self._free_sign(seg)
+
+    def _free_sign(self, seg):
+        """A sign was found in the free translation: classified as played (the hand of the player is already handled by the frame flip), added when sure enough."""
+        raw = sl.stack_frames(seg, self.wh, 30.0)
+        s = pp.preprocess_arrays(raw["pose"], raw["hands"], raw["hand_found"], raw["frame_wh"], raw["pose_found"], raw["hand_label"], timestamps=raw.get("timestamps"))
+        if s is None:
+            return
+        top = self._top(variants.probs_of(self.model, [s])[0], 3)
+        with self.lock:
+            self.free_text.push(top)
 
     # ------------------------------------------------------------------ camera loop
     def start(self):
@@ -626,6 +932,8 @@ class Engine:
         with self.lock:
             self.clients = max(0, self.clients - 1)
             self._last_client_t = time.monotonic()
+            if self.clients == 0:
+                self.free = None                                        # the page was closed: the free translation stops (its text stays)
 
     def _wanted(self):
         return self.clients > 0 or time.monotonic() - self._last_client_t < 2.0
@@ -788,6 +1096,8 @@ class Engine:
                 att = self._attempt
                 if att is not None:
                     self._advance_attempt(att, ts, fr)
+                if self.free is not None and not self.calib_active:
+                    self._advance_free(ts, fr)
         finally:
             det.close()
             cap.release()

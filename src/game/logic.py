@@ -37,6 +37,7 @@ class GameConfig:
     orientation: dict = field(default_factory=dict)  # automatic orientation (variants.py): auto, side_words
     duration: dict = field(default_factory=dict)     # duration normalisation (variants.py): normalize
     worlds: tuple = ()          # tuple of dicts: id, name_ar, name_en, ranges [[first, last], ...]
+    sentences: dict = field(default_factory=dict)    # the "sentences" world (sentences.py): the list of sentences and their limits
 
 
 def load_config(path=None):
@@ -47,7 +48,7 @@ def load_config(path=None):
         points={int(k): int(v) for k, v in d["points"].items()}, challenge_multiplier=int(d["challenge_multiplier"]),
         challenge_mean_acc_threshold=float(d["challenge_mean_acc_threshold"]),
         unlock_completion_fraction=float(d["unlock_completion_fraction"]), position=dict(d.get("position", {})), camera=dict(d.get("camera", {})), calibration=dict(d.get("calibration", {})), orientation=dict(d.get("orientation", {})),
-        duration=dict(d.get("duration", {})), worlds=tuple(d["worlds"]))
+        duration=dict(d.get("duration", {})), sentences=dict(d.get("sentences", {})), worlds=tuple(d["worlds"]))
 
 
 # ----------------------------------------------------------------------------- words and worlds

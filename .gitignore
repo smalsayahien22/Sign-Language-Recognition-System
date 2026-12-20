@@ -37,3 +37,6 @@ outputs/analysis/tables/word_vectors_cache.npz
 # cleanup archive (faces + large files, local only)
 archive/2026-12-cleanup/
 outputs/report_cache/
+
+# sentences recorded for the measurement (keypoints of the players, no pictures)
+sentence_recordings/

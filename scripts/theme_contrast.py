@@ -51,6 +51,8 @@ PAIRS = [
     ("accent-ink", "card", GRAPHIC, "stars and flame outline on cards"), ("accent-ink", "bg", GRAPHIC, "star glyphs on the page"),
     ("success", "card", GRAPHIC, "right: progress, done node, border"),
     ("error", "card", GRAPHIC, "wrong: hearts, border"), ("error", "bg", GRAPHIC, "wrong: border on the page"),
+    ("text", "primary-soft", TEXT, "free translation: a word of the text"),
+    ("white", "error", GRAPHIC, "sentences: number of a wrong word"),
     ("primary", "card", GRAPHIC, "chart bars"), ("success", "cam", GRAPHIC, "camera frame: right"), ("error", "cam", GRAPHIC, "camera frame: wrong"),
 ]
 

@@ -66,6 +66,53 @@ async def play(port, expect_word, camera=False):
         return out
 
 
+async def play_sentences(port):
+    """The sentences and the free translation through the real engine (the looping video is the 'camera': it is a sign video, not a sentence, so what is checked is that
+    the whole chain works - signs found, every word judged in its place, a recording saved with the right sentence, the free text - not the accuracy: see sentence_eval.py)."""
+    import websockets
+    out = {}
+    async with websockets.connect(f"ws://127.0.0.1:{port}/ws", max_size=None) as ws:
+        async def until(pred, timeout):
+            t0 = time.monotonic()
+            while time.monotonic() - t0 < timeout:
+                m = json.loads(await asyncio.wait_for(ws.recv(), timeout))
+                if pred(m):
+                    return m
+            raise TimeoutError("no matching message")
+        ready = lambda m: m["type"] == "tick" and m["state"]["ready"]["ok"]
+        await until(ready, 30)
+        await ws.send(json.dumps({"cmd": "select_world", "world": "sentences"}))
+        m = await until(lambda m: m["type"] == "tick" and m["state"]["round"], 10)
+        r0 = m["state"]["round"]
+        out["round"] = dict(kind=r0["kind"], sentence=r0["sentence"]["text"], words=len(r0["sentence"]["words"]))
+        await ws.send(json.dumps({"cmd": "start_attempt"}))
+        m = await until(lambda m: m["type"] == "tick" and m["state"]["phase"] == "recording" and m["state"]["sentence_live"], 20)
+        out["live"] = m["state"]["sentence_live"]
+        out["seconds"] = m["state"]["attempt_seconds"]
+        await asyncio.sleep(4.0)                                                  # the sign video plays; then the player says "خلصت"
+        await ws.send(json.dumps({"cmd": "finish_attempt"}))
+        r = await until(lambda m: m["type"] == "result", 40)
+        out["result"] = r["result"]
+        await asyncio.sleep(0.3)
+        await ws.send(json.dumps({"cmd": "start_record", "sentence": r0["sentence"]["id"]}))      # recording for the measurement: the sentence is given
+        await until(lambda m: m["type"] == "tick" and m["state"]["round"] and m["state"]["round"].get("record"), 10)
+        await asyncio.sleep(0.3)
+        await ws.send(json.dumps({"cmd": "start_attempt"}))
+        await until(lambda m: m["type"] == "tick" and m["state"]["phase"] == "recording", 20)
+        await asyncio.sleep(3.0)
+        await ws.send(json.dumps({"cmd": "finish_attempt"}))
+        out["record"] = (await until(lambda m: m["type"] == "result", 40))["result"]
+        await ws.send(json.dumps({"cmd": "abandon"}))
+        await until(lambda m: m["type"] == "tick" and not m["state"]["round"], 10)
+        await ws.send(json.dumps({"cmd": "free_start"}))                              # free translation: 3 s countdown, then the signs are found continuously
+        m = await until(lambda m: m["type"] == "tick" and m["state"]["free"] and m["state"]["free"]["stage"] == "running", 20)
+        await asyncio.sleep(6.0)
+        await ws.send(json.dumps({"cmd": "free_stop"}))
+        m = await until(lambda m: m["type"] == "tick" and m["state"]["free"] and not m["state"]["free"]["active"], 10)
+        out["free"] = {k: m["state"]["free"][k] for k in ("signs", "text")} | dict(words=len(m["state"]["free"]["words"]), pending=bool(m["state"]["free"]["pending"]))
+    return out
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")                  # the position message is Arabic (a Windows console is cp1252 by default)
     ap = argparse.ArgumentParser()
@@ -78,7 +125,7 @@ def main():
     video = None if a.camera else sorted((config.karsl_dir() / "02" / "test" / first).glob("*.mp4"))[0]
     tmp = Path(tempfile.mkdtemp())
     from game import profiles as prof
-    eng = server.Engine(a.checkpoint, cfg, video=str(video) if video else None, attempts_dir=tmp / "game_attempts",
+    eng = server.Engine(a.checkpoint, cfg, video=str(video) if video else None, attempts_dir=tmp / "game_attempts", recordings_dir=tmp / "sentence_recordings",
                         profiles=prof.ProfileStore(tmp / "game_data" / "profiles.json"))
     import uvicorn
     srv = uvicorn.Server(uvicorn.Config(server.create_app(eng), host="127.0.0.1", port=a.port, log_level="warning"))
@@ -132,6 +179,24 @@ def main():
     print("stats summary:", st["summary"], "| csv lines", len(csv_text.splitlines()))
     assert st["summary"]["attempts"] == 2 and st["summary"]["practice_attempts"] == 1 and len(csv_text.splitlines()) == 4 and "selftest" not in csv_text
     print("PROFILE SELFTEST: OK")
+    if not a.camera:
+        so = asyncio.run(play_sentences(a.port))
+        res, rec = so["result"], so["record"]
+        d = res["sentence"]
+        print("sentence:", so["round"], "| live while recording:", so["live"], "| window", so["seconds"], "s")
+        print("sentence result:", {x: res[x] for x in ("success", "stars", "points")}, "| words", [(w["ar"], w["ok"], w["found"], (w["predicted"] or {}).get("ar")) for w in d["words"]],
+              "| signs found", d["n_segments"], "| passed", d["passed"], "all ok", d["all_ok"])
+        files = sorted((tmp / "sentence_recordings").glob("*.npz"))
+        z = np.load(files[0]) if files else None
+        print("recording for the measurement:", [f.name for f in files], "| expected", None if z is None else str(z["expected"]), "| signs", None if z is None else z["signs"].tolist(),
+              "| practice", rec["practice"], "points", rec["points"])
+        print("free translation:", so["free"])
+        assert so["round"]["kind"] == "sentences" and so["live"]["n"] == so["round"]["words"] and so["live"]["mode"] == "continuous" and so["seconds"] == cfg.sentences["max_record_seconds"]
+        assert len(d["words"]) == so["round"]["words"] and all("ar" in w and "ok" in w for w in d["words"]) and res["round"]["kind"] == "sentences"
+        assert len(files) == 1 and files[0].name.endswith("_rec.npz") and json.loads(str(z["expected"])) == [w["id"] for w in d["words"]] and rec["practice"] and rec["points"] == 0 and rec["round"]["hearts"] == cfg.hearts
+        assert not any(f.name.endswith("_rec.npz") for f in (tmp / "game_attempts").glob("*.npz"))
+        assert so["free"]["signs"] >= 0
+        print("SENTENCE SELFTEST: OK")
     srv.should_exit = True
     time.sleep(0.5)
 

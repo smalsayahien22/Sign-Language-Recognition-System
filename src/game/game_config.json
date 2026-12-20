@@ -59,6 +59,36 @@
     "normalize": false,
     "file": "word_lengths.json"
   },
+  "sentences": {
+    "id": "sentences",
+    "name_ar": "جمل",
+    "name_en": "Sentences",
+    "mode": "continuous",
+    "max_record_seconds": 15,
+    "min_record_seconds": 1.5,
+    "word_window_seconds": 5,
+    "word_gap_seconds": 1.5,
+    "pass_fraction": 0.5,
+    "bonus_points": 30,
+    "free_min_conf": 0.5,
+    "list": [
+      {"id": "s01", "words": ["0290", "0292"], "en": "Greeting, neighbor"},
+      {"id": "s02", "words": ["0290", "0294"], "en": "Greeting, friend"},
+      {"id": "s03", "words": ["0291", "0294"], "en": "Here you are, friend"},
+      {"id": "s04", "words": ["0195", "0169", "0302"], "en": "Father opens the door"},
+      {"id": "s05", "words": ["0202", "0191", "0304"], "en": "A man enters a room"},
+      {"id": "s06", "words": ["0202", "0174", "0192"], "en": "A man loves family"},
+      {"id": "s07", "words": ["0195", "0171", "0299"], "en": "Father builds a house"},
+      {"id": "s08", "words": ["0200", "0162"], "en": "The baby sleeps"},
+      {"id": "s09", "words": ["0294", "0170", "0303"], "en": "A friend closes the window"},
+      {"id": "s10", "words": ["0292", "0247"], "en": "A generous neighbor"},
+      {"id": "s11", "words": ["0200", "0190"], "en": "The baby bathes"},
+      {"id": "s12", "words": ["0195", "0191", "0299"], "en": "Father enters the house"},
+      {"id": "s13", "words": ["0195", "0160"], "en": "Father eats"},
+      {"id": "s14", "words": ["0202", "0169", "0303"], "en": "A man opens the window"},
+      {"id": "s15", "words": ["0292", "0191", "0299"], "en": "The neighbor enters the house"}
+    ]
+  },
   "worlds": [
     {
       "id": "greetings",

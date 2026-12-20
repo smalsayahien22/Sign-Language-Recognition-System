@@ -15,7 +15,7 @@ const star = (size, on, extra = "") => `<svg ${extra} class="${on ? "st-on" : "s
 
 // ------------------------------------------------------------------ Arabic numbers and dates
 // the counted noun follows the number: 1 = singular, 2 = dual, 3-10 = plural, 11 and more = singular again ("3 كلمات"، "11 كلمة")
-const FORMS = { word: ["كلمة", "كلمتان", "كلمات"], attempt: ["محاولة", "محاولتان", "محاولات"], point: ["نقطة", "نقطتان", "نقاط"], star: ["نجمة", "نجمتان", "نجوم"],
+const FORMS = { sign: ["إشارة", "إشارتان", "إشارات"], word: ["كلمة", "كلمتان", "كلمات"], attempt: ["محاولة", "محاولتان", "محاولات"], point: ["نقطة", "نقطتان", "نقاط"], star: ["نجمة", "نجمتان", "نجوم"],
                 heart: ["قلب", "قلبان", "قلوب"], second: ["ثانية", "ثانيتان", "ثوانٍ"], day: ["يوم", "يومان", "أيام"] };
 function count(n, kind) {
   const [one, two, many] = FORMS[kind]; n = Number(n);
@@ -54,7 +54,7 @@ function connect() {
   ws.onmessage = (ev) => {
     const m = JSON.parse(ev.data);
     if (m.type === "tick") {
-      if (m.frame) { const src = "data:image/jpeg;base64," + m.frame; $("cam").src = src; if (!$("calib").hidden) $("calib-cam").src = src; }
+      if (m.frame) { const src = "data:image/jpeg;base64," + m.frame; $("cam").src = src; if (!$("calib").hidden) $("calib-cam").src = src; if (view === "free") $("free-cam").src = src; }
       render(m.state);
     }
     else if (m.type === "result") showResult(m.result);
@@ -65,7 +65,7 @@ const send = (o) => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
 
 // ------------------------------------------------------------------ screens
 function show(name) {
-  for (const s of ["home", "levels", "play", "result", "who", "profile", "learn", "progress"]) $("screen-" + s).hidden = s !== name;
+  for (const s of ["home", "levels", "play", "result", "who", "profile", "learn", "progress", "free"]) $("screen-" + s).hidden = s !== name;
 }
 async function loadWorlds() {
   worlds = await (await fetch("/api/worlds")).json();
@@ -92,9 +92,11 @@ function drawLevels() {
   });
   const w = worldById(selWorld);
   if (!w) return;
-  const n = w.words.length, d = doneWords(w), st = w.words.reduce((a, x) => a + x.best_stars, 0);
+  const n = w.words.length, d = doneWords(w), st = w.words.reduce((a, x) => a + x.best_stars, 0), isS = w.kind === "sentences";
   $("world-banner").innerHTML = `<div><span class="small-t">العالم ${worldNumber(w)}${w.unlocked ? "" : " – مقفول"}</span><span class="big-t">${w.name_ar}</span></div>
-    <div class="wstats"><div><b>${d}/${n}</b>كلمات</div><div><b>${st}/${3 * n}</b>نجوم</div></div>`;
+    <div class="wstats"><div><b>${d}/${n}</b>${isS ? "جمل" : "كلمات"}</div><div><b>${st}/${3 * n}</b>نجوم</div></div>`;
+  $("sent-tools").hidden = !isS;
+  $("rec-mode").classList.toggle("on", recMode); $("rec-mode").setAttribute("aria-pressed", recMode ? "true" : "false");
   const path = $("path");
   path.innerHTML = "";
   const inner = document.createElement("div");
@@ -110,7 +112,7 @@ function drawLevels() {
     w.words.slice(r * PER, (r + 1) * PER).forEach((x, j) => {
       const i = r * PER + j, isDone = x.best_stars > 0, isCur = i === cur;
       const nd = document.createElement("button");
-      nd.className = "node" + (isDone ? " done" : isCur ? " cur" : "");
+      nd.className = "node" + (isDone ? " done" : isCur ? " cur" : "") + (isS ? " sentence" : "");
       nd.disabled = !w.unlocked;
       nd.setAttribute("aria-label", x.ar + (isDone ? "، مكتملة" : isCur ? "، الكلمة الحالية" : ""));
       const icon = isDone ? '<path d="M9.5 16.2 5.3 12l-1.4 1.4 5.6 5.6L20.1 8.4 18.7 7z"/>'
@@ -120,7 +122,7 @@ function drawLevels() {
         (x.challenge ? '<svg class="flame-s" width="22" height="22" viewBox="0 0 24 24" aria-label="كلمة تحدّي: نقاطها ×2"><title>كلمة تحدّي: نقاطها ×2</title><path class="flame-i" d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-8z"/></svg>' : "") +
         `<span class="circ"><svg width="34" height="34" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${icon}</svg></span><span class="wlabel">${x.ar}</span>` +
         `<span class="nstars">${isDone ? "★".repeat(x.best_stars) + "☆".repeat(3 - x.best_stars) : ""}</span>`;
-      nd.onclick = () => startWorld(w);
+      nd.onclick = () => (isS && recMode ? startRecord(x.id) : startWorld(w));
       row.appendChild(nd);
     });
     inner.appendChild(row);
@@ -159,15 +161,19 @@ function focusCurrentNode() {
 }
 window.addEventListener("resize", drawPathLine);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawPathLine);
-function startWorld(w) { if (!w.unlocked) return; endShown = false; backTo = "levels"; send({ cmd: "select_world", world: w.id }); }
+function startWorld(w) { if (!w.unlocked) return; endShown = false; backTo = "levels"; lastRes = null; send({ cmd: "select_world", world: w.id }); }
+let recMode = false;                                                 // the sentences world in "recording for the measurement" mode: a tap on a sentence records it
+function startRecord(sid) { endShown = false; backTo = "levels"; lastRes = null; $("banner").hidden = true; send({ cmd: "start_record", sentence: sid }); }
+$("rec-mode").onclick = () => { recMode = !recMode; drawLevels(); };
 
 $("go-levels").onclick = () => { view = "levels"; loadWorlds(); render(lastState); };
 $("levels-back").onclick = () => { view = "home"; render(lastState); };
 
 // ------------------------------------------------------------------ position box: silhouette (head and shoulders to take)
-function drawSilhouette() {
+function drawSilhouette() { drawSil("cam-box", "silhouette"); drawSil("free-box", "free-silhouette"); }
+function drawSil(boxId, svgId) {
   if (!cfg) return;
-  const s = cfg.silhouette, box = $("cam-box"), W = box.clientWidth, H = box.clientHeight, svg = $("silhouette");
+  const s = cfg.silhouette, box = $(boxId), W = box.clientWidth, H = box.clientHeight, svg = $(svgId);
   if (!W || !H) return;
   const sw = s.shoulder_width_h * H, x = s.cx * W, y = s.cy * H;
   const hx = x + s.nose_dx_sw * sw, hy = y + s.nose_dy_sw * sw - 0.04 * sw;
@@ -178,7 +184,7 @@ function drawSilhouette() {
   </g>`;
 }
 window.addEventListener("resize", drawSilhouette);
-if (window.ResizeObserver) new ResizeObserver(drawSilhouette).observe($("cam-box"));
+if (window.ResizeObserver) { const ro = new ResizeObserver(drawSilhouette); ro.observe($("cam-box")); ro.observe($("free-box")); }
 
 // ------------------------------------------------------------------ hearts / progress segments
 function drawHearts(r) {
@@ -204,6 +210,7 @@ function drawSegments(r) {
 function render(s) {
   if (!s) { show(view); return; }
   lastState = s;
+  if (view === "free") drawFree(s);
   const pts = s.total_points;
   $("who-chip").hidden = !s.profile; $("who-name").textContent = s.profile ? s.profile.name : "";
   if (s.profiles_enabled && !s.profile && profilesData && !["who", "profile"].includes(view)) routeProfile();       // no player chosen: the registration / "who plays" screen
@@ -231,16 +238,21 @@ function render(s) {
   show(view);
   if (view === "play" && prev.view !== "play") { placeRef("play"); drawSilhouette(); }
   $("screen-play").classList.toggle("practice", !!r.practice); $("practice-tag").hidden = !r.practice; drawPracticeNav(s, r);
+  $("practice-tag").textContent = r.record ? "وضع التسجيل للقياس: بدون قلوب ولا نقاط" : "تدريب حر: بدون قلوب ولا نقاط";
   prev.view = view;
   if (view === "result") return;
 
   drawHearts(r); drawSegments(r);
   $("points").textContent = r.points;
+  const isSent = r.kind === "sentences" && !!r.sentence;
+  $("screen-play").classList.toggle("sentence", isSent);
+  $("word-label").textContent = isSent ? "اعمل الجملة" : "اعمل إشارة";
   if (r.word) {
-    $("word").textContent = r.word.ar; $("ref-word").textContent = r.word.ar; $("challenge").hidden = !r.word.challenge;
-    if (prev.word !== r.word.id) { prev.word = r.word.id; loadReference(r.word.id); }
+    $("word").textContent = r.word.ar; $("challenge").hidden = !r.word.challenge;
+    if (!isSent) { $("ref-word").textContent = r.word.ar; if (prev.word !== r.word.id) { prev.word = r.word.id; loadReference(r.word.id); } }
   }
   const running = ["countdown", "recording", "evaluating"].includes(s.phase);
+  drawSentence(s, r);
 
   // the position box: red/green frame + Arabic message
   const box = $("cam-box");
@@ -251,12 +263,15 @@ function render(s) {
   const pm = $("pos-msg");
   pm.textContent = s.phase === "recording" ? (s.hand_out ? "يدك برا الصورة!" : "") : running ? "" : s.ready.message;
   pm.className = "pos-msg" + (s.ready.ok && !s.hand_out ? " ok" : "");
-  const st = $("start");
-  st.disabled = running || r.status !== "playing" || !s.ready.ok;
+  const st = $("start"), lv = s.sentence_live;
+  const finishing = isSent && s.phase === "recording" && !!lv && lv.can_finish;          // while a sentence is recorded the button ends it
+  st.disabled = finishing ? false : running || r.status !== "playing" || !s.ready.ok;
   st.hidden = r.status !== "playing";
   const passed = !r.practice && s.phase === "result" && lastRes && lastRes.success;
   st.classList.toggle("next", !!passed);
-  st.textContent = passed ? "الكلمة التالية" : s.phase === "result" ? (r.practice ? "جرّب مرة ثانية" : "حاول مرة ثانية") : `ابدأ (${count(s.attempt_seconds, "second")})`;
+  st.textContent = finishing ? "خلصت" : passed ? (isSent ? "الجملة التالية" : "الكلمة التالية")
+    : s.phase === "result" ? (r.record ? "سجّل مرة ثانية" : r.practice ? "جرّب مرة ثانية" : "حاول مرة ثانية")
+    : isSent ? (r.record ? "ابدأ التسجيل" : `ابدأ (لحد ${count(s.attempt_seconds, "second")})`) : `ابدأ (${count(s.attempt_seconds, "second")})`;
   $("notice").hidden = !s.notice; $("notice").textContent = s.notice || "";
   if (running) $("banner").hidden = true;
   $("judge").hidden = s.phase !== "evaluating";
@@ -355,6 +370,23 @@ function showResult(res) {
     b.className = "banner warn";
     b.innerHTML = `<svg width="42" height="42" viewBox="0 0 24 24" aria-hidden="true"><path class="ic-warn" d="M12 3 1.5 21h21z"/><path class="ic-warn-mark" d="M12 10v5M12 17.5v1"/></svg>
       <div><span class="bt">${res.message}</span><span class="bs">ما انخسر قلب. حاول مرة ثانية.</span></div>`;
+  } else if (res.sentence) {       // a sentence: how many words were right (each word is shown under the camera)
+    const d = res.sentence, ok = res.success, stars = `${"★".repeat(res.stars)}${"☆".repeat(3 - res.stars)}`;
+    if (res.record) {
+      b.className = "banner ok";
+      b.innerHTML = `<svg width="42" height="42" viewBox="0 0 24 24" aria-hidden="true"><circle class="ic-ok" cx="12" cy="12" r="11"/><path class="ic-ok-mark" d="M7 12.5l3.2 3.2L17.5 8.5"/></svg>
+        <div><span class="bt">انحفظ التسجيل</span><span class="bs">نقاط الجسم بدون صور. كشفنا ${count(d.n_segments, "sign")} لـ ${count(d.n, "word")}.</span></div>`;
+    } else if (ok) {
+      b.className = "banner ok";
+      b.innerHTML = `<svg width="42" height="42" viewBox="0 0 24 24" aria-hidden="true"><circle class="ic-ok" cx="12" cy="12" r="11"/><path class="ic-ok-mark" d="M7 12.5l3.2 3.2L17.5 8.5"/></svg>
+        <div><span class="bt">${d.all_ok ? "برافو! الجملة كلها صح" : `حلو! ${d.n_ok} من ${count(d.n, "word")} صح`}</span><span class="bs">${stars} – +${count(res.points, "point")}${d.bonus ? ` (مكافأة الجملة +${d.bonus})` : ""}</span></div>`;
+      confetti(); play("success");
+    } else {
+      b.className = "banner bad";
+      b.innerHTML = `<svg class="soft-drop" width="42" height="42" viewBox="0 0 24 24" aria-hidden="true">${heartBroken("h-full")}</svg>
+        <div><span class="bt">كراك! انكسر قلب</span><span class="bs">${d.n_ok} من ${count(d.n, "word")} صح، ولازم ${d.need} على الأقل.${res.sign_found ? "" : " (ما انكشفت إشارة بوضوح: ارفع يدك وحرّكها)"}</span></div>`;
+      play("heart");
+    }
   } else if (res.practice) {      // free practice: no stars, no points, no heart
     const ok = res.success;
     b.className = "banner " + (ok ? "ok" : "warn");
@@ -406,6 +438,9 @@ function drawResult(r) {
     const ok = r.stars[x.id] > 0, no = x.id === failing;
     return `<div class="rw ${ok ? "ok" : no ? "no" : "na"}"><span>${x.ar}</span><span>${ok ? "✓" : no ? "✗" : "—"}</span></div>`;
   }).join("");
+  const isS = w.kind === "sentences";
+  $("res-h").textContent = isS ? "جملك بهالعالم" : "كلماتك بهالعالم"; $("st-words-l").textContent = isS ? "جمل صح" : "كلمات صح";
+  if (isS) { $("res-points").textContent = `${r.progress[0]} من ${n} جملة – +${count(r.points, "point")}`; $("res-score-note").textContent = `${got} من ${3 * n} نجمة (السكور = نسبة النجوم اللي كسبتها)`; }
   $("res-next").textContent = "رجوع للخريطة";
 }
 $("res-next").onclick = () => { send({ cmd: "abandon" }); view = "levels"; endShown = false; setTimeout(loadWorlds, 300); show("levels"); };
@@ -533,7 +568,10 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("ref-c
 document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && $("ref-card").classList.contains("ref-expanded")) setRefExpanded(false); });
 
 // ------------------------------------------------------------------ buttons
-$("start").onclick = () => { $("banner").hidden = true; lastRes = null; send({ cmd: "start_attempt" }); };
+$("start").onclick = () => {
+  if (lastState && lastState.phase === "recording" && lastState.sentence_live) { send({ cmd: "finish_attempt" }); return; }       // "خلصت"
+  $("banner").hidden = true; lastRes = null; send({ cmd: "start_attempt" });
+};
 $("back").onclick = () => { send({ cmd: "abandon" }); view = backTo; if (view === "learn") { placeRef("learn"); drawLearn(); } endShown = false; clearTimeout(endTimer); endTimer = null; setTimeout(loadWorlds, 300); show(view); };
 
 // ------------------------------------------------------------------ helpers
@@ -660,13 +698,13 @@ function placeRef(where) {                                   // the reference ca
 }
 async function openLearn() {
   await loadWorlds();
-  if (!learnWorld || !worldById(learnWorld)) learnWorld = (worlds[0] || {}).id;
+  if (!learnWorld || !worldById(learnWorld) || worldById(learnWorld).kind === "sentences") learnWorld = (worlds[0] || {}).id;
   placeRef("learn"); drawLearn(); goto("learn");
 }
 function drawLearn() {
   const chips = $("learn-chips");
   chips.innerHTML = "";
-  worlds.forEach((w) => {
+  worlds.filter((w) => w.kind !== "sentences").forEach((w) => {                     // a sentence has no reference sign of its own: the learning page is for words
     const b = document.createElement("button");
     b.className = "wchip btn3d" + (w.id === learnWorld ? " sel" : "");
     b.textContent = `${worldNumber(w)}. ${w.name_ar}`;
@@ -704,9 +742,121 @@ function drawPracticeNav(s, r) {                             // previous / next 
   if (!r.practice || !r.word) return;
   const w = worldById(r.world), i = w ? w.words.findIndex((x) => x.id === r.word.id) : -1;
   const running = ["countdown", "recording", "evaluating"].includes(s.phase);
-  const go = (j) => () => { learnWord = w.words[j].id; $("banner").hidden = true; lastRes = null; send({ cmd: "start_practice", word: learnWord }); };
+  const go = (j) => () => { learnWord = w.words[j].id; $("banner").hidden = true; lastRes = null; send(r.record ? { cmd: "start_record", sentence: learnWord } : { cmd: "start_practice", word: learnWord }); };
   $("prac-prev").disabled = running || i <= 0; $("prac-next").disabled = running || i < 0 || i >= w.words.length - 1;
   $("prac-prev").onclick = go(i - 1); $("prac-next").onclick = go(i + 1);
+}
+
+// ------------------------------------------------------------------ sentences: the words of the sentence, "word 2/3", the result of every word
+let sentRef = 0, sentRefFor = null;                                 // which word of the sentence the reference card shows
+function drawSentence(s, r) {
+  const on = r.kind === "sentences" && !!r.sentence;
+  $("sent-words").hidden = !on; $("sent-rule").hidden = !on;
+  if (!on) { $("sent-live").hidden = true; $("sent-result").hidden = true; prev.sentRefId = null; return; }
+  const sid = r.sentence.id, words = r.sentence.words, live = s.sentence_live, running = ["countdown", "recording", "evaluating"].includes(s.phase);
+  if (sentRefFor !== sid) { sentRefFor = sid; sentRef = 0; }
+  if (live && live.stage === "recording") sentRef = Math.min(live.current, words.length) - 1;               // the reference follows the word that is next
+  const det = s.phase === "result" && lastRes && lastRes.sentence && lastRes.target && lastRes.target.id === sid ? lastRes.sentence : null;
+  $("sent-words").innerHTML = words.map((w, i) => {
+    let cls = "sw";
+    if (det) cls += det.words[i].ok ? " ok" : " no";
+    else if (live && live.stage === "recording") cls += i < live.found ? " done" : i === live.current - 1 ? " cur" : "";
+    else if (i === sentRef) cls += " cur";
+    return `<button type="button" class="${cls}" role="listitem" data-i="${i}" ${running ? "disabled" : ""}><b>${i + 1}</b><span>${esc(w.ar)}</span>${det ? `<i>${det.words[i].ok ? "✓" : "✗"}</i>` : ""}</button>`;
+  }).join("");
+  $("sent-words").querySelectorAll(".sw").forEach((b) => { b.onclick = () => { sentRef = Number(b.dataset.i); drawSentence(lastState, r); }; });
+  const cur = words[Math.max(0, Math.min(sentRef, words.length - 1))];
+  if (prev.sentRefId !== sid + ":" + cur.id) { prev.sentRefId = sid + ":" + cur.id; $("ref-word").textContent = cur.ar; loadReference(cur.id); }
+  const lv = $("sent-live");
+  if (s.phase === "recording" && live) {
+    lv.hidden = false;
+    lv.innerHTML = live.gap ? `جاهز للكلمة ${live.current}/${live.n}`
+      : live.found >= live.n && !live.recording ? "خلّصت الكلمات؟ اضغط \"خلصت\""
+      : `كلمة ${live.current}/${live.n}${live.recording ? '<span class="lv-dot"></span>' : ""}`;
+  } else lv.hidden = true;
+  const box = $("sent-result");
+  if (det) {
+    box.hidden = false;
+    box.innerHTML = det.words.map((w) => `<div class="sr ${w.ok ? "ok" : "no"}"><span class="sr-m">${w.ok ? "✓" : "✗"}</span><span class="sr-w">${esc(w.ar)}</span><small>${
+      w.ok ? `${"★".repeat(w.stars)}${"☆".repeat(3 - w.stars)} +${w.points}` : w.found ? `فهمها: ${esc(w.predicted ? w.predicted.ar : "؟")}` : "ما انكشفت إشارة"}</small></div>`).join("") +
+      `<p class="sr-note">${det.n_ok} من ${count(det.n, "word")} صح. كشفنا ${count(det.n_segments, "sign")}${det.n_segments === det.n ? "" : ` لـ ${count(det.n, "word")}: رتّبناها بالترتيب`}.</p>`;
+  } else box.hidden = true;
+}
+
+// ------------------------------------------------------------------ free translation: the signs become a text that can be spoken
+const tts = { voice: null };
+function pickVoice() {
+  const v = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
+  tts.voice = v.find((x) => /^ar/i.test(x.lang)) || null;
+  $("free-voice").textContent = tts.voice ? `الصوت: ${tts.voice.name}` : "ما في صوت عربي بالجهاز: بنشغّل تسجيلات الكلمات وحدة ورا وحدة.";
+  return tts.voice;
+}
+if (window.speechSynthesis) { speechSynthesis.onvoiceschanged = pickVoice; }
+let speakTimer = null;
+function playWords(ids) {                                           // the fallback: a recording of every word (src/game/web/words_audio), one after the other
+  let i = 0;
+  const next = () => { if (i >= ids.length) return; const a = new Audio(`/static/words_audio/${ids[i++]}.wav`); a.onended = next; a.onerror = next; const p = a.play(); if (p && p.catch) p.catch(next); };
+  next();
+}
+function speak(text, ids) {
+  if (!text) return "";
+  const v = pickVoice();
+  if (v) {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.voice = v; u.lang = v.lang; u.rate = 0.9;
+    speechSynthesis.speak(u);
+    return "voice";
+  }
+  playWords(ids);
+  return "files";
+}
+let freeSel = null;
+const freeOpen = () => { prev.freeKey = null; freeSel = null; goto("free"); drawSilhouette(); pickVoice(); if (lastState) drawFree(lastState); };
+$("go-free").onclick = freeOpen;
+$("free-back").onclick = () => { if (lastState && lastState.free && lastState.free.active) send({ cmd: "free_stop" }); goto("home"); };
+$("free-start").onclick = () => send({ cmd: lastState && lastState.free && lastState.free.active ? "free_stop" : "free_start" });
+$("free-undo").onclick = () => { freeSel = null; send({ cmd: "free_undo" }); };
+$("free-clear").onclick = () => { freeSel = null; send({ cmd: "free_clear" }); };
+$("free-speak").onclick = () => { const f = lastState && lastState.free; if (f && f.words.length) speak(f.text, f.words.map((w) => w.id)); };
+function drawFree(s) {
+  const f = s.free || { words: [], pending: null, active: false, stage: "off", time_left: 0, recording: false, text: "" };
+  const box = $("free-box");
+  box.classList.toggle("ok", s.ready.ok); box.classList.toggle("bad", !s.ready.ok); box.classList.toggle("recording", f.active && f.stage === "running");
+  const pm = $("free-pos-msg");
+  pm.textContent = f.active ? (f.stage === "countdown" ? "نزّل إيديك واستنّى…" : "") : (s.notice || s.ready.message);
+  pm.className = "pos-msg" + (s.ready.ok ? " ok" : "");
+  const ov = $("free-overlay");
+  if (f.active && f.stage === "countdown") {
+    const n = Math.max(1, Math.ceil(f.time_left)); ov.hidden = false;
+    if (prev.freeCount !== n) { ov.innerHTML = `<span class="cd">${n}</span>`; play("tick"); prev.freeCount = n; }
+  } else { ov.hidden = true; prev.freeCount = null; }
+  $("free-rec").hidden = !(f.active && f.recording);
+  const st = $("free-start");
+  st.textContent = f.active ? "وقّف" : "ابدأ"; st.disabled = !f.active && !s.ready.ok;
+  const any = f.words.length > 0 || !!f.pending;
+  $("free-undo").disabled = !any; $("free-clear").disabled = !any; $("free-speak").disabled = !f.words.length;
+  const key = JSON.stringify([f.words.map((w) => [w.id, w.manual]), f.pending && f.pending.alts.map((a) => a.id), freeSel, f.active]);
+  if (prev.freeKey === key) return;
+  prev.freeKey = key;
+  if (freeSel !== null && freeSel >= f.words.length) freeSel = null;
+  const text = $("free-text");
+  text.innerHTML = f.words.length ? f.words.map((w, i) => `<button type="button" class="fw${i === freeSel ? " sel" : ""}${w.manual ? " manual" : ""}" data-i="${i}"><span>${esc(w.ar)}</span><small><bdi dir="ltr">${Math.round(100 * w.prob)}%</bdi></small></button>`).join("")
+    : `<span class="free-empty">${f.active ? "أشّر أول كلمة…" : "اضغط \"ابدأ\" وأشّر كلمة كلمة. الجملة بتظهر هون."}</span>`;
+  text.querySelectorAll(".fw").forEach((b) => { b.onclick = () => { freeSel = freeSel === Number(b.dataset.i) ? null : Number(b.dataset.i); prev.freeKey = null; drawFree(lastState); }; });
+  const alts = $("free-alts"), pend = $("free-pending");
+  const altBtns = (list, cmd, extra) => list.map((a) => `<button type="button" class="alt btn3d btn-secondary" data-id="${esc(a.id)}">${esc(a.ar)} <small><bdi dir="ltr">${Math.round(100 * a.prob)}%</bdi></small></button>`).join("");
+  if (f.pending) {
+    pend.hidden = false;
+    pend.innerHTML = `<span>مش متأكد (${Math.round(100 * f.pending.prob)}% بس). اختار الكلمة اللي قصدتها:</span><div class="alts">${altBtns(f.pending.alts)}</div>`;
+    pend.querySelectorAll(".alt").forEach((b) => { b.onclick = () => send({ cmd: "free_add", word: b.dataset.id }); });
+  } else pend.hidden = true;
+  if (freeSel !== null && f.words[freeSel]) {
+    const w = f.words[freeSel];
+    alts.hidden = false;
+    alts.innerHTML = `<span>غيّر "${esc(w.ar)}" لو الموديل غلط:</span><div class="alts">${altBtns(w.alts.filter((a) => a.id !== w.id))}</div>`;
+    alts.querySelectorAll(".alt").forEach((b) => { b.onclick = () => { send({ cmd: "free_replace", index: freeSel, word: b.dataset.id }); freeSel = null; prev.freeKey = null; }; });
+  } else alts.hidden = true;
 }
 
 // ------------------------------------------------------------------ progress page: numbers, chart, hardest words, table per word, CSV
@@ -723,7 +873,13 @@ function drawProgress(st) {
   const m = st.summary;
   const tile = (n, label, accent) => `<div class="ptile${accent ? " accent" : ""}"><b>${esc(n)}</b><span>${esc(label)}</span></div>`;
   $("prog-tiles").innerHTML = tile(m.total_points, "نقطة (السكور الكلي)", true) + tile(`${m.stars}/${m.max_stars}`, "نجمة") + tile(`${m.words_learned}/${m.words_total}`, "كلمة تعلّمتها") +
+    tile(`${m.sentences_done}/${m.sentences_total}`, "جملة نجحت") +
     tile(m.accuracy === null ? "—" : pct(m.accuracy) + "%", m.attempts ? `نسبة الصح (${m.correct} من ${count(m.attempts, "attempt")})` : "نسبة الصح (لسا ما في محاولات)");
+  const sn = st.sentences;
+  $("prog-sent-body").innerHTML = sn && sn.attempts
+    ? `<p>${count(sn.attempts, "attempt")}: نجحت ${sn.passed}، وكلها صح ${sn.all_ok}.</p><p>الكلمات جوّا الجمل: <b>${pct(sn.word_accuracy)}%</b> صح (${sn.words_correct} من ${count(sn.words_total, "word")}).</p>` +
+      (sn.hardest_words.length ? `<p>الكلمات اللي بتخرّب الجمل:</p><ol class="hard-list">${sn.hardest_words.map((h) => `<li>${esc(h.ar)} <small>غلطت ${h.wrong} من ${h.attempts} (${pct(h.fail_rate)}%)</small></li>`).join("")}</ol>` : "")
+    : '<p class="chart-note">لسا ما جرّبت الجمل. افتح عالم "جمل" من خريطة المستويات.</p>';
   drawChart(st.daily);
   $("prog-daily").innerHTML = "<tr><th>اليوم</th><th>محاولات</th><th>صح</th><th>الدقة</th></tr>" + st.daily.map((d) => `<tr><td>${dmy(d.day)}</td><td>${d.attempts}</td><td>${d.correct}</td><td>${pct(d.accuracy)}%</td></tr>`).join("");
   $("prog-hard").innerHTML = st.hardest.length
@@ -734,7 +890,7 @@ function drawProgress(st) {
     `<tr><td>${esc(w.ar)}</td><td>${esc(w.world_ar)}</td><td class=num>${w.attempts}</td><td class="num ok">${w.correct}</td><td class="num no">${w.wrong}</td>` +
     `<td class="st">${w.best_stars ? "★".repeat(w.best_stars) + "☆".repeat(3 - w.best_stars) : "—"}</td><td>${stamp(w.last_t)} ${w.last_t ? (w.last_ok ? '<span class="ok">✓</span>' : '<span class="no">✗</span>') : ""}</td></tr>`).join("")
     : '<tr><td colspan="7" class="chart-empty">لسا ما في كلمات. العب وبيظهر تقدّمك هون.</td></tr>');
-  $("prog-practice").textContent = m.practice_attempts ? `التدريب الحر: ${count(m.practice_attempts, "attempt")} (ما انحسبت بالجدول ولا بنسبة الصح).` : "";
+  $("prog-practice").textContent = (m.practice_attempts ? `التدريب الحر: ${count(m.practice_attempts, "attempt")} (ما انحسبت بالجدول ولا بنسبة الصح). ` : "") + (m.record_attempts ? `تسجيلات القياس: ${m.record_attempts} (ما انحسبت).` : "");
 }
 function drawChart(daily) {
   const box = $("prog-chart");
