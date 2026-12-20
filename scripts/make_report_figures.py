@@ -331,29 +331,33 @@ def fig05b_word_cm(lg):
     n = cm[idx].sum(1)
     P = 100 * cm[np.ix_(idx, idx)] / n[:, None]
     other = 100 - P.sum(1)
-    fig, (ax, ao) = plt.subplots(1, 2, figsize=(17, 11.5), gridspec_kw={"width_ratios": [20, 1.6], "wspace": .04})
+    fig, ax = plt.subplots(figsize=(15, 13))
     im = heatmap(ax, P, [lg.word(c) for c in ids], [lg.word(c) for c in ids], fs_num=11)
     # separators and world names (the words are grouped by world)
     wl = [WORLD_OF[c] for c in ids]
     b = [i for i in range(1, len(ids)) if wl[i] != wl[i - 1]]
-    for i in b:
-        ax.axhline(i - .5, color="black", lw=1.2)
-        ax.axvline(i - .5, color="black", lw=1.2)
+    n_w = len(ids)
+    for i in b:                                              # separators between worlds, drawn only over the matrix itself
+        ax.plot([-.5, n_w - .5], [i - .5] * 2, color="black", lw=1.2)
+        ax.plot([i - .5] * 2, [-.5, n_w - .5], color="black", lw=1.2)
+    ax.set_xlim(-.5, n_w - .5)
+    ax.set_ylim(n_w - .5, -.5)
     starts = [0] + b + [len(ids)]
     for s, e in zip(starts[:-1], starts[1:]):
         ax.text(-.30, (s + e - 1) / 2, lg.world(wl[s]), transform=ax.get_yaxis_transform(), ha="right", va="center", fontsize=11, weight="bold", color="#333333",
                 bbox=dict(boxstyle="round,pad=.25", fc="#EEEEEE", ec="none"))
     ax.set_xlabel(lg.t("الكلمة المتوقَّعة (نفس الكلمات بنفس الترتيب)", "Predicted word (same words, same order)"))
-    ax.set_ylabel(lg.t("الكلمة الحقيقية", "True word"), labelpad=95)
-    ao.imshow(other[:, None], cmap="Greys", vmin=0, vmax=100, aspect="auto")
-    ao.set_xticks([0])
-    ao.set_xticklabels([lg.t("كلمات\nأخرى", "other\nwords")], fontsize=11)
-    ao.set_yticks([])
+    ax.set_ylabel(lg.t("الكلمة الحقيقية", "True word"))
+    ax.yaxis.set_label_coords(-.6, .5)
+    # NOT part of the matrix: the share of the videos that went to words outside these 20 words, as a plain column of numbers with a clear gap
+    gap = len(ids) + 1.3
+    ax.text(gap, -.8, lg.t("خارج المصفوفة:\nنسبة التنبؤات لكلمات\nغير الـ 20 (%)", "Outside the matrix:\n% predicted as words\nnot among the 20"), ha="center", va="bottom", fontsize=11, color="#444444", clip_on=False)
     for i, v in enumerate(other):
-        ao.text(0, i, f"{v:.0f}", ha="center", va="center", fontsize=11, color="white" if v > 55 else "black")
-    ao.spines[:].set_visible(False)
-    fig.colorbar(im, ax=[ax, ao], fraction=.03, pad=.03).set_label(lg.t("% من فيديوهات الكلمة الحقيقية (كل صف + «كلمات أخرى» = 100%)", "% of the videos of the true word (each row + 'other words' = 100%)"))
+        ax.text(gap, i, f"{v:.0f}", ha="center", va="center", fontsize=12, color="#444444", clip_on=False)
+    fig.colorbar(im, ax=ax, fraction=.04, pad=.17).set_label(lg.t("% من فيديوهات الكلمة الحقيقية (النسبة الباقية لكلمات خارج الـ 20 مكتوبة جنب المصفوفة)", "% of the videos of the true word (the remainder went to words outside the 20, written beside the matrix)"))
     fig.suptitle(lg.t("مصفوفة الالتباس لأصعب 20 كلمة (القُطر = التنبؤ الصحيح)، مرتّبة حسب العالم", "Confusion matrix of the 20 hardest words (diagonal = correct), grouped by world"), fontsize=16, y=.93)
+    ax.text(.5, -.235, lg.t(f"في المتوسط {other.mean():.0f}% من فيديوهات هالكلمات راحت لكلمات برا الـ 20؛ ما انرسمت بالمصفوفة (لهيك الصفوف مجموعها أقل من 100%).",
+                           f"On average {other.mean():.0f}% of the videos of these words were predicted as words outside the 20; they are not drawn in the matrix (so rows sum to less than 100%)."), ha="center", transform=ax.transAxes, fontsize=12, color="#333333")
     save(fig, "fig05b_confusion_hardest_words", lg)
     return ids, np.diag(P)
 
