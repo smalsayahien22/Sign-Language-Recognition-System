@@ -10,8 +10,9 @@ features_v2/       نقاط مستخرجة، ملف npz لكل فيديو (صي�
 features/          استخراج قديم (صيغة 1)، لا يُستخدم                        [خارج git]
 models/            hand_landmarker.task, pose_landmarker_full.task (MediaPipe)
 splits/            splits.json, excluded.txt, duplicates.json, ...         (يُنتَج)
-outputs/           analysis/ (تحليل الداتا)، report_figures/ (صور للتقرير)، runs/ (تجارب التدريب)
+outputs/           analysis/ (جداول تحليل الداتا)، runs/ (تجارب التدريب)
 archive/           سكربتات وملفات تجارب قديمة (غير مستخدمة)
+docs/report_figures/  الصور النهائية للتقرير (إنجليزي وعربي) مع README، تتولّد بـ scripts/make_report_figures.py
 src/               الكود
 .venv_gpu/         بيئة بايثون فيها torch بدعم الكرت                         [خارج git]
 ```
