@@ -179,6 +179,9 @@ def engine(tmp_path, mode="continuous", profiles=None, fix=None):
     e.wh, e.attempts_dir, e.record_dir, e.info = (1000, 1000), tmp_path / "attempts", tmp_path / "records", dict(camera_fps=30.0)
     e.ready, e._attempt, e.last_result, e.result_seq, e.round, e._recorded = readiness.Readiness(True, "ok", "ok"), None, None, 0, None, False
     e.free, e.free_text = None, sent.FreeText(0.5)
+    from game import variants as gv
+    e.variants = gv.Variants(cfg.orientation, cfg.duration)
+    e.model = None                                                       # tests that need a model replace it (or the function that runs it)
     e.profiles, e.profile = profiles, None
     e.calib_active = False
     e.log_path = tmp_path / "logs" / "sentence_log.txt"
@@ -571,6 +574,83 @@ def test_a_sign_found_in_the_free_mode_is_classified_as_played(tmp_path):
         seg.append(f)
     e._free_sign(seg)
     assert e.free_text.signs == 1 and e.free_text.words and e.free_text.words[0]["id"] == "0290" and e.free_text.words[0]["alts"][1][0] == "0291"
+    assert e.free_text.words[0]["orientation"] == "asis"                                   # a tie between the two orientations stays as played
+
+
+def free_sign_with(e, monkeypatch, p_asis, p_mirror):
+    """Runs the free translation on one sign whose probabilities as played / mirrored are given (the model is replaced)."""
+    from game import server
+    monkeypatch.setattr(server.variants, "probs_of", lambda model, samples: np.stack([p_asis, p_mirror])[:len(samples)])
+    rng = np.random.default_rng(0)
+    seg = []
+    for i in range(25):
+        f = frame(i, True, True)
+        f["hands"] = (np.array([[0.4], [0.6]])[:, :, None] + rng.normal(0, 0.01, (2, 21, 3))).astype(np.float32)
+        f["found"], f["score"], f["label"] = np.ones(2, bool), np.full(2, 0.9, np.float32), np.array([0, 1])
+        seg.append(f)
+    e._free_sign(seg)
+
+
+def onehot(e, top, p, rest=None):
+    v = np.full(len(e.classes), 0.001 if rest is None else rest)
+    v[e.classes.index(top)] = p
+    return v / v.sum()
+
+
+def test_free_translation_classifies_as_played_and_mirrored_and_takes_the_clearer_one(tmp_path, monkeypatch):
+    # why: a player whose hand is the other one than the dataset signers' needs the mirrored sign (the levels pick by the requested word; here no word is requested)
+    e = free_engine(tmp_path)
+    free_sign_with(e, monkeypatch, onehot(e, "0289", 0.8), onehot(e, "0290", 0.95))        # welcome as played, greeting mirrored and clearer
+    w = e.free_text.words[-1]
+    assert w["id"] == "0290" and w["orientation"] == "mirror" and w["alts"][0][0] == "0290"
+    free_sign_with(e, monkeypatch, onehot(e, "0292", 0.9), onehot(e, "0293", 0.6))         # as played is clearer
+    assert e.free_text.words[-1]["id"] == "0292" and e.free_text.words[-1]["orientation"] == "asis"
+    free_sign_with(e, monkeypatch, onehot(e, "0292", 0.7), onehot(e, "0293", 0.7))         # a tie stays as played
+    assert e.free_text.words[-1]["id"] == "0292"
+    free_sign_with(e, monkeypatch, onehot(e, "0292", 0.4, rest=0.004), onehot(e, "0293", 0.45, rest=0.0036))        # mirrored is clearer but under 50%: not written, its guesses wait
+    assert e.free_text.pending["alts"][0][0] == "0293" and e.free_text.pending["orientation"] == "mirror" and e.free_text.ids() == ["0290", "0292", "0292"]
+
+
+def test_side_words_are_never_taken_from_the_mirrored_sign_in_the_free_translation(tmp_path, monkeypatch):
+    # why: left / right ... change meaning when mirrored (the levels never mirror them either)
+    e = free_engine(tmp_path)
+    free_sign_with(e, monkeypatch, onehot(e, "0287", 0.6), onehot(e, "0290", 0.95))        # left as played: kept although mirrored looks clearer
+    assert e.free_text.words[-1]["id"] == "0287" and e.free_text.words[-1]["orientation"] == "asis"
+    free_sign_with(e, monkeypatch, onehot(e, "0290", 0.6), onehot(e, "0288", 0.95))        # the mirrored best word is "right": not used
+    assert e.free_text.words[-1]["id"] == "0290"
+
+
+def test_the_free_translation_does_not_mirror_when_the_orientation_setting_is_off(tmp_path, monkeypatch):
+    import dataclasses
+    from game import variants as gv
+    e = free_engine(tmp_path)
+    e.variants = gv.Variants(dict(auto=False), e.cfg.duration)
+    calls = []
+    from game import server
+    monkeypatch.setattr(server.variants, "probs_of", lambda model, samples: (calls.append(len(samples)), np.stack([onehot(e, "0289", 0.8)] * len(samples)))[1])
+    seg = []
+    rng = np.random.default_rng(0)
+    for i in range(25):
+        f = frame(i, True, True)
+        f["hands"] = (np.array([[0.4], [0.6]])[:, :, None] + rng.normal(0, 0.01, (2, 21, 3))).astype(np.float32)
+        f["found"], f["score"], f["label"] = np.ones(2, bool), np.full(2, 0.9, np.float32), np.array([0, 1])
+        seg.append(f)
+    e._free_sign(seg)
+    assert calls == [1] and e.free_text.words[-1]["orientation"] == "asis"
+
+
+def test_pick_free_rules():
+    from game import variants as gv
+    v = gv.Variants(dict(auto=True, side_words=["0287-0288"]), {})
+    cls = ["0160", "0161", "0287", "0288"]
+    P = lambda a, b: np.array([a, b], float)
+    assert v.pick_free(P([.1, .8, 0, 0], [.9, .05, 0, 0]), cls) == 1                 # mirrored is clearer
+    assert v.pick_free(P([.9, .05, 0, 0], [.1, .8, 0, 0]), cls) == 0                 # as played is clearer
+    assert v.pick_free(P([.5, .5, 0, 0], [.5, .5, 0, 0]), cls) == 0                  # a tie: as played
+    assert v.pick_free(P([0, 0, .6, 0], [.9, 0, 0, 0]), cls) == 0                    # as played says a side word
+    assert v.pick_free(P([.6, 0, 0, 0], [0, 0, 0, .9]), cls) == 0                    # mirrored says a side word
+    assert v.pick_free(P([.1, .8, 0, 0], [.9, .05, 0, 0])[:1], cls) == 0             # only one orientation computed
+    assert gv.Variants(dict(auto=False), {}).pick_free(P([.1, .8, 0, 0], [.9, .05, 0, 0]), cls) == 0
 
 
 # ----------------------------------------------------------------------------- the measurement script, the audio of the words, the page

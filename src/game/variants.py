@@ -76,6 +76,17 @@ class Variants:
             return 0
         return 1 if (not self.strict or int(np.argmax(P[1])) == k) else 0
 
+    def pick_free(self, P, classes):
+        """The orientation for a sign when NO word is requested (the free translation): P (2, C) = the probabilities as played and mirrored. The clearer one wins: the mirrored
+        one only if its best word has a higher probability than the best word as played (a tie stays as played), and never when the best word of either is a side word
+        (left / right, light / heavy, here / there ...: their meaning depends on the side, mirroring would change it). Off when orientation.auto is off. Returns 0 or 1."""
+        if len(P) < 2 or not self.auto_orientation:
+            return 0
+        a, m = int(np.argmax(P[0])), int(np.argmax(P[1]))
+        if classes[a] in self.side or classes[m] in self.side:
+            return 0
+        return 1 if P[1, m] > P[0, a] else 0
+
     def classify(self, model, s, word):
         """s: preprocessed sample of the cut sign. Returns (probabilities (C,), info dict) for the requested word."""
         n, T = self.target_len(word), len(s["pose"])

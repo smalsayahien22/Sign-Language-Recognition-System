@@ -179,18 +179,18 @@ class FreeText:
         self.pending = None                 # dict(prob, alts) of the last sign that was not sure enough
         self.signs = 0                      # how many signs were found (added or not)
 
-    def push(self, top):
-        """top: [(word id, probability)] best first. Returns 'added' | 'unsure' | 'none'."""
+    def push(self, top, orientation="asis"):
+        """top: [(word id, probability)] best first; orientation: which orientation of the sign gave it ('asis' | 'mirror'). Returns 'added' | 'unsure' | 'none'."""
         self.signs += 1
         if not top:
             self.pending = None
             return "none"
         alts = [(str(c), float(p)) for c, p in top[:self.alts]]
         if alts[0][1] >= self.min_conf:
-            self.words.append(dict(id=alts[0][0], prob=alts[0][1], alts=alts, manual=False))
+            self.words.append(dict(id=alts[0][0], prob=alts[0][1], alts=alts, manual=False, orientation=orientation))
             self.pending = None
             return "added"
-        self.pending = dict(prob=alts[0][1], alts=alts)
+        self.pending = dict(prob=alts[0][1], alts=alts, orientation=orientation)
         return "unsure"
 
     def add(self, word_id):
@@ -198,7 +198,7 @@ class FreeText:
         if self.pending is None or word_id not in [c for c, _ in self.pending["alts"]]:
             raise ValueError("not one of the guesses of the last sign")
         p = dict(self.pending["alts"])[word_id]
-        self.words.append(dict(id=word_id, prob=p, alts=list(self.pending["alts"]), manual=True))
+        self.words.append(dict(id=word_id, prob=p, alts=list(self.pending["alts"]), manual=True, orientation=self.pending.get("orientation", "asis")))
         self.pending = None
 
     def replace(self, index, word_id):
@@ -229,6 +229,6 @@ class FreeText:
     def to_dict(self, names):
         nm = lambda c: dict(id=c, ar=clean(names.get(c, (c, c))[0]), en=names.get(c, (c, c))[1])
         item = lambda c, p: dict(nm(c), prob=round(p, 3))
-        return dict(words=[dict(item(w["id"], w["prob"]), manual=w["manual"], alts=[item(c, p) for c, p in w["alts"]]) for w in self.words],
+        return dict(words=[dict(item(w["id"], w["prob"]), manual=w["manual"], orientation=w.get("orientation", "asis"), alts=[item(c, p) for c, p in w["alts"]]) for w in self.words],
                     pending=None if self.pending is None else dict(prob=round(self.pending["prob"], 3), alts=[item(c, p) for c, p in self.pending["alts"]]),
                     text=self.text(names), signs=self.signs, min_conf=self.min_conf)

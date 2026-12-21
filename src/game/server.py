@@ -1039,14 +1039,18 @@ class Engine:
             self._free_sign(seg)
 
     def _free_sign(self, seg):
-        """A sign was found in the free translation: classified as played (the hand of the player is already handled by the frame flip), added when sure enough."""
+        """A sign was found in the free translation: classified as played and mirrored, the clearer orientation is used, the word is added when sure enough."""
         raw = sl.stack_frames(seg, self.wh, 30.0)
         s = pp.preprocess_arrays(raw["pose"], raw["hands"], raw["hand_found"], raw["frame_wh"], raw["pose_found"], raw["hand_label"], timestamps=raw.get("timestamps"))
         if s is None:
             return
-        top = self._top(variants.probs_of(self.model, [s])[0], 3)
+        # as played AND mirrored, the clearer one (the same idea as the levels, which pick by the requested word; here no word is requested: sentences / variants.pick_free)
+        v = self.variants
+        P = variants.probs_of(self.model, [s, pp.mirror_sample(s)] if v.auto_orientation else [s])
+        pick = v.pick_free(P, self.classes)
+        top = self._top(P[pick], 3)
         with self.lock:
-            self.free_text.push(top)
+            self.free_text.push(top, orientation="mirror" if pick else "asis")
 
     # ------------------------------------------------------------------ camera loop
     def start(self):
