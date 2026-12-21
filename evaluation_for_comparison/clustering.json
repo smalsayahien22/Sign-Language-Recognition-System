@@ -1,0 +1,131 @@
+{
+ "words": [
+  {
+   "id": "0261",
+   "ar": "قديم",
+   "en": "old",
+   "videos": 108
+  },
+  {
+   "id": "0288",
+   "ar": "يمين",
+   "en": "right",
+   "videos": 108
+  },
+  {
+   "id": "0264",
+   "ar": "غدر",
+   "en": "betrayal",
+   "videos": 108
+  },
+  {
+   "id": "0178",
+   "ar": "يزرع",
+   "en": "plant",
+   "videos": 151
+  },
+  {
+   "id": "0305",
+   "ar": "غرفة نوم",
+   "en": "bedroom",
+   "videos": 110
+  },
+  {
+   "id": "0218",
+   "ar": "ناس",
+   "en": "people",
+   "videos": 108
+  },
+  {
+   "id": "0200",
+   "ar": "رضيع",
+   "en": "baby",
+   "videos": 108
+  },
+  {
+   "id": "0291",
+   "ar": "تفضل",
+   "en": "here you are",
+   "videos": 109
+  },
+  {
+   "id": "0289",
+   "ar": "أهلا وسهلاً",
+   "en": "welcome",
+   "videos": 108
+  },
+  {
+   "id": "0231",
+   "ar": "فقير",
+   "en": "poor",
+   "videos": 108
+  }
+ ],
+ "n_videos": 1126,
+ "persons": {
+  "01": 502,
+  "02": 501,
+  "03": 123
+ },
+ "method": "the pooled embedding before the classification layer (192-d, from each fold's checkpoint) of every unique video of the 10 words of the 3 persons -> StandardScaler -> PCA(50, random_state=seed) -> KMeans(k=10, n_init=10, random_state=seed)",
+ "seed": 20261209,
+ "per_fold": {
+  "holdout_01": {
+   "n_videos": 1126,
+   "embedding_dim": 192,
+   "pca_explained_variance": 0.9882438778877258,
+   "ari_word": 0.9429414901004081,
+   "nmi_word": 0.9663293517349683,
+   "ari_person": 0.007014387770145143,
+   "nmi_person": 0.027384712649032573,
+   "unseen_person_only": {
+    "n_videos": 502,
+    "ari_word": 0.9055432697646123,
+    "nmi_word": 0.9483601360578957
+   },
+   "skipped_bad": 0
+  },
+  "holdout_02": {
+   "n_videos": 1126,
+   "embedding_dim": 192,
+   "pca_explained_variance": 0.9869729280471802,
+   "ari_word": 0.9355618430240902,
+   "nmi_word": 0.9497716661420187,
+   "ari_person": 0.001778228705828536,
+   "nmi_person": 0.019525725574157556,
+   "unseen_person_only": {
+    "n_videos": 501,
+    "ari_word": 0.8706350006235951,
+    "nmi_word": 0.9159996400676396
+   },
+   "skipped_bad": 0
+  },
+  "holdout_03": {
+   "n_videos": 1126,
+   "embedding_dim": 192,
+   "pca_explained_variance": 0.9950557351112366,
+   "ari_word": 0.9854750535761257,
+   "nmi_word": 0.9888565438570979,
+   "ari_person": 0.0017476762498453437,
+   "nmi_person": 0.024758296175011883,
+   "unseen_person_only": {
+    "n_videos": 123,
+    "ari_word": 0.9740933045020782,
+    "nmi_word": 0.9765144917485146
+   },
+   "skipped_bad": 0
+  }
+ },
+ "mean": {
+  "ari_word": 0.9546594622335413,
+  "nmi_word": 0.9683191872446949,
+  "ari_person": 0.0035134309086063413,
+  "nmi_person": 0.023889578132734002
+ },
+ "std": {
+  "ari_word": 0.026940959524256455,
+  "nmi_word": 0.019618269559711434,
+  "ari_person": 0.0030319560638156296,
+  "nmi_person": 0.004000865248730264
+ }
+}

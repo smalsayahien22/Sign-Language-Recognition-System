@@ -1,0 +1,274 @@
+{
+ "n_attempts": 67,
+ "words": [
+  "0192",
+  "0195",
+  "0202",
+  "0207",
+  "0221",
+  "0289",
+  "0290",
+  "0291",
+  "0292",
+  "0293",
+  "0294",
+  "0295",
+  "0296",
+  "0297",
+  "0298"
+ ],
+ "files": [
+  "20261208_201048_0290_fail.npz",
+  "20261208_201112_0290_fail.npz",
+  "20261208_201124_0290_fail.npz",
+  "20261208_201152_0290_fail.npz",
+  "20261208_201204_0290_fail.npz",
+  "20261208_201215_0290_ok.npz",
+  "20261208_201243_0291_fail.npz",
+  "20261208_201314_0290_ok.npz",
+  "20261209_211916_0290_ok.npz",
+  "20261209_211930_0291_fail.npz",
+  "20261209_211945_0291_ok.npz",
+  "20261209_211959_0289_fail.npz",
+  "20261209_212035_0289_ok.npz",
+  "20261209_212100_0293_fail.npz",
+  "20261209_212114_0293_fail.npz",
+  "20261209_212302_0293_fail.npz",
+  "20261209_212315_0293_fail.npz",
+  "20261209_212326_0293_fail.npz",
+  "20261209_212357_0290_ok.npz",
+  "20261209_212409_0291_fail.npz",
+  "20261209_212420_0291_ok.npz",
+  "20261209_212430_0289_ok.npz",
+  "20261209_212449_0293_ok.npz",
+  "20261209_212519_0192_ok.npz",
+  "20261209_221831_0192_ok.npz",
+  "20261209_221845_0207_fail.npz",
+  "20261209_221900_0207_fail.npz",
+  "20261209_221913_0207_fail.npz",
+  "20261209_221933_0207_fail.npz",
+  "20261209_221944_0207_fail.npz",
+  "20261209_221954_0207_fail.npz",
+  "20261209_222017_0207_fail.npz",
+  "20261217_104424_0192_fail.npz",
+  "20261217_104453_0192_ok.npz",
+  "20261217_104507_0207_ok.npz",
+  "20261217_104539_0221_ok.npz",
+  "20261217_104706_0195_ok.npz",
+  "20261217_104723_0202_fail.npz",
+  "20261217_104832_0202_ok.npz",
+  "20261217_112704_0192_ok.npz",
+  "20261217_143237_0290_fail.npz",
+  "20261217_143313_0290_ok.npz",
+  "20261217_143330_0291_fail.npz",
+  "20261217_143345_0291_ok.npz",
+  "20261217_173832_0290_ok.npz",
+  "20261217_173915_0292_ok.npz",
+  "20261217_173931_0294_fail.npz",
+  "20261217_173947_0294_fail.npz",
+  "20261217_174016_0294_fail.npz",
+  "20261217_174033_0294_ok.npz",
+  "20261217_174042_0291_ok.npz",
+  "20261221_155718_0290_ok.npz",
+  "20261221_155727_0292_fail.npz",
+  "20261221_155739_0292_fail.npz",
+  "20261221_155751_0292_ok.npz",
+  "20261221_155804_0294_ok.npz",
+  "20261221_155818_0291_ok.npz",
+  "20261221_155834_0298_ok.npz",
+  "20261221_155853_0289_ok.npz",
+  "20261221_155905_0295_fail.npz",
+  "20261221_155917_0295_fail.npz",
+  "20261221_155934_0295_ok.npz",
+  "20261221_155951_0293_ok.npz",
+  "20261221_160012_0296_fail.npz",
+  "20261221_160023_0296_fail.npz",
+  "20261221_160033_0296_ok.npz",
+  "20261221_160049_0297_fail.npz"
+ ],
+ "note": "the cut sign of every attempt (game_attempts/*.npz, a player the models never saw). 'recorded' = the frame as the game fed it at the time; 'current_rule' = as the game feeds it now (the rule of the hand changed: a 'right' profile no longer flips on top of the camera calibration, so for those attempts the model gets the mirror image of the recorded sign); 'played' = only that sign, 'auto' = the mirrored sign is also tried and used only if the requested word is its top-1 (strict) and not a side word, like the game. Top-3 = the requested word is among the 3 most probable words (the game accepts it with one star).",
+ "per_model": {
+  "holdout_01": {
+   "recorded": {
+    "played": {
+     "n": 67,
+     "top1": 15,
+     "top3": 19
+    },
+    "auto": {
+     "n": 67,
+     "top1": 34,
+     "top3": 38
+    }
+   },
+   "current_rule": {
+    "played": {
+     "n": 67,
+     "top1": 30,
+     "top3": 35
+    },
+    "auto": {
+     "n": 67,
+     "top1": 34,
+     "top3": 39
+    }
+   },
+   "by_profile_current_rule_auto": {
+    "no profile": {
+     "n": 40,
+     "top1": 18,
+     "top3": 21
+    },
+    "right": {
+     "n": 27,
+     "top1": 16,
+     "top3": 18
+    }
+   }
+  },
+  "holdout_02": {
+   "recorded": {
+    "played": {
+     "n": 67,
+     "top1": 8,
+     "top3": 19
+    },
+    "auto": {
+     "n": 67,
+     "top1": 29,
+     "top3": 37
+    }
+   },
+   "current_rule": {
+    "played": {
+     "n": 67,
+     "top1": 20,
+     "top3": 32
+    },
+    "auto": {
+     "n": 67,
+     "top1": 29,
+     "top3": 39
+    }
+   },
+   "by_profile_current_rule_auto": {
+    "no profile": {
+     "n": 40,
+     "top1": 14,
+     "top3": 20
+    },
+    "right": {
+     "n": 27,
+     "top1": 15,
+     "top3": 19
+    }
+   }
+  },
+  "holdout_03": {
+   "recorded": {
+    "played": {
+     "n": 67,
+     "top1": 11,
+     "top3": 15
+    },
+    "auto": {
+     "n": 67,
+     "top1": 27,
+     "top3": 31
+    }
+   },
+   "current_rule": {
+    "played": {
+     "n": 67,
+     "top1": 22,
+     "top3": 30
+    },
+    "auto": {
+     "n": 67,
+     "top1": 27,
+     "top3": 35
+    }
+   },
+   "by_profile_current_rule_auto": {
+    "no profile": {
+     "n": 40,
+     "top1": 15,
+     "top3": 18
+    },
+    "right": {
+     "n": 27,
+     "top1": 12,
+     "top3": 17
+    }
+   }
+  },
+  "final_all_persons": {
+   "recorded": {
+    "played": {
+     "n": 67,
+     "top1": 13,
+     "top3": 18
+    },
+    "auto": {
+     "n": 67,
+     "top1": 33,
+     "top3": 37
+    }
+   },
+   "current_rule": {
+    "played": {
+     "n": 67,
+     "top1": 23,
+     "top3": 34
+    },
+    "auto": {
+     "n": 67,
+     "top1": 33,
+     "top3": 43
+    }
+   },
+   "by_profile_current_rule_auto": {
+    "no profile": {
+     "n": 40,
+     "top1": 18,
+     "top3": 22
+    },
+    "right": {
+     "n": 27,
+     "top1": 15,
+     "top3": 21
+    }
+   }
+  }
+ },
+ "mean_over_the_3_folds": {
+  "recorded": {
+   "played": {
+    "top1_mean": 0.1691542288557214,
+    "top3_mean": 0.26368159203980096,
+    "top1_std": 0.05241618782513801,
+    "top3_std": 0.034468672787440334
+   },
+   "auto": {
+    "top1_mean": 0.44776119402985076,
+    "top3_mean": 0.5273631840796019,
+    "top1_std": 0.053814198141253586,
+    "top3_std": 0.05650655070448034
+   }
+  },
+  "current_rule": {
+   "played": {
+    "top1_mean": 0.3582089552238806,
+    "top3_mean": 0.4825870646766169,
+    "top1_std": 0.07897765107655495,
+    "top3_std": 0.037561365349605684
+   },
+   "auto": {
+    "top1_mean": 0.44776119402985076,
+    "top3_mean": 0.5621890547263682,
+    "top1_std": 0.053814198141253586,
+    "top3_std": 0.03446867278744038
+   }
+  }
+ }
+}

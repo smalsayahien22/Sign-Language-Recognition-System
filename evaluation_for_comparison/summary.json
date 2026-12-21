@@ -1,0 +1,846 @@
+{
+ "model": {
+  "name": "ConvTransformer (1D-CNN + Transformer encoder), no flip augmentation",
+  "architecture": "LayerNorm -> 2 x [Conv1d(k=5) + LayerNorm + GELU] (192 ch) -> + learned positions -> 3 x Transformer encoder layer (pre-norm, 4 heads, ff 512, GELU, dropout 0.2) -> masked mean pooling over the real frames -> Linear(192, 151)",
+  "parameters": 1402803,
+  "checkpoint_size_mb": 5.629855,
+  "checkpoint_size_mib": 5.369048118591309,
+  "input_shape": {
+   "x": [
+    64,
+    142
+   ],
+   "frame_mask": [
+    64
+   ],
+   "batch": "(B, 64, 142) and (B, 64)",
+   "layout": "per frame: pose x,y of 7 points (14) + left hand x,y,z of 21 points (63) + right hand x,y,z (63) + 2 hand-present flags = 142; 64 frames (longer videos are resampled, shorter ones padded and masked); coordinates normalised by the shoulders",
+   "keypoints": "MediaPipe pose (7 upper-body points) and hands (2 x 21)"
+  },
+  "output": "151 classes (the words 0160..0310)",
+  "training": {
+   "epochs_max": 100,
+   "batch_size": 64,
+   "lr": 0.001,
+   "weight_decay": 0.05,
+   "label_smoothing": 0.1,
+   "early_stopping_patience": 10,
+   "monitor": "val_acc",
+   "amp": true,
+   "seed": 0,
+   "flip": false
+  }
+ },
+ "protocol": {
+  "evaluation": "leave-one-signer-out, 3 folds; the test set of a fold = ALL unique videos of the held-out person; nothing was trained for this evaluation (the checkpoints of the training runs are evaluated)",
+  "split_file": "split_and_exclusions.json",
+  "checkpoints": [
+   "outputs\\runs\\holdout_01_cnn_transformer_noflip_s0\\best.pt",
+   "outputs\\runs\\holdout_02_cnn_transformer_noflip_s0\\best.pt",
+   "outputs\\runs\\holdout_03_cnn_transformer_noflip_s0\\best.pt"
+  ],
+  "std": "sample standard deviation over the 3 folds (ddof = 1)",
+  "precision_recall": "macro = mean over the classes present in the labels or the predictions of the test set; weighted F1 weights by the number of test videos of each class; zero_division = 0",
+  "confidence": "the maximum softmax probability of the prediction",
+  "inference": "forward pass of ONE sample (batch 1), mean of 300 runs after 30 warm-up runs; CPU = 4 threads of this machine, GPU = NVIDIA GeForce MX330 (2 GB); preprocessing and MediaPipe are NOT included",
+  "logged_train_metrics": "train loss / accuracy are the values logged by the training at the best epoch (augmented, dropout on, the loss with label smoothing 0.1)",
+  "environment": {
+   "torch": "2.14.0+cpu"
+  }
+ },
+ "folds": [
+  {
+   "fold": "holdout_01",
+   "held_out_person": "01",
+   "n_train": 8504,
+   "n_val": 1563,
+   "n_test": 7502,
+   "n_test_skipped_bad": 0,
+   "best_epoch": 16,
+   "epochs_run": 26,
+   "train_loss": 0.873104040369843,
+   "train_acc": 0.9921875,
+   "val_loss": 0.08859335631132126,
+   "val_acc": 0.9923224449157715,
+   "val_top5": 0.9987204074859619,
+   "val_macro_f1": 0.9920601219549477,
+   "test_loss": 1.017677903175354,
+   "top1": 0.7868568301200867,
+   "top5": 0.9298853874206543,
+   "macro_precision": 0.8037757011698214,
+   "macro_recall": 0.7884757122410859,
+   "macro_f1": 0.7685885511713959,
+   "weighted_f1": 0.7707119153808861,
+   "correct": 5903,
+   "total": 7502,
+   "mean_confidence": 0.7490659356117249,
+   "mean_confidence_correct": 0.8145401477813721,
+   "mean_confidence_wrong": 0.5073561072349548,
+   "generalization_gap_train_minus_test": 0.20533066987991333,
+   "generalization_gap_val_minus_test": 0.20546561479568481,
+   "inference_ms_cpu": {
+    "device": "cpu",
+    "name": "CPU",
+    "threads": 4,
+    "torch": "2.14.0+cpu",
+    "runs": 300,
+    "mean_ms": 5.162796333461301,
+    "median_ms": 4.345900000771508,
+    "std_ms": 5.811520611444704,
+    "p95_ms": 7.837199998903088
+   },
+   "inference_ms_gpu": {
+    "device": "cuda",
+    "name": "NVIDIA GeForce MX330",
+    "threads": 4,
+    "torch": "2.14.1+cu126",
+    "runs": 300,
+    "mean_ms": 4.162192000221694,
+    "median_ms": 3.883200013660826,
+    "std_ms": 1.3211947631899064,
+    "p95_ms": 6.849199999123812
+   },
+   "per_person_test": {
+    "01": {
+     "videos": 7502
+    }
+   },
+   "agrees_with_training_log": true,
+   "training_log_test_top1": 0.7867235541343689,
+   "training_log_test_top5": 0.9298853874206543,
+   "training_log_test_loss": 1.0176618099212646,
+   "note_log": "the training evaluated on the GPU with mixed precision; this evaluation is fp32 on the CPU: a difference of 1-2 videos (<= 0.03%) is expected",
+   "checkpoint": "outputs\\runs\\holdout_01_cnn_transformer_noflip_s0\\best.pt",
+   "checkpoint_size_mb": 5.629855,
+   "checkpoint_size_mib": 5.369048118591309,
+   "parameters": 1402803,
+   "evaluation_seconds": 62.9
+  },
+  {
+   "fold": "holdout_02",
+   "held_out_person": "02",
+   "n_train": 8412,
+   "n_val": 1547,
+   "n_test": 7610,
+   "n_test_skipped_bad": 0,
+   "best_epoch": 23,
+   "epochs_run": 33,
+   "train_loss": 0.8516031840375362,
+   "train_acc": 0.9960639312977099,
+   "val_loss": 0.06628605723381042,
+   "val_acc": 0.9967679381370544,
+   "val_top5": 0.9993535876274109,
+   "val_macro_f1": 0.9964922625471496,
+   "test_loss": 1.2884137630462646,
+   "top1": 0.7360052466392517,
+   "top5": 0.8932982683181763,
+   "macro_precision": 0.7661148562945024,
+   "macro_recall": 0.7366053829461852,
+   "macro_f1": 0.7168834124613296,
+   "weighted_f1": 0.7162026071041193,
+   "correct": 5601,
+   "total": 7610,
+   "mean_confidence": 0.7713324427604675,
+   "mean_confidence_correct": 0.8513444662094116,
+   "mean_confidence_wrong": 0.548262357711792,
+   "generalization_gap_train_minus_test": 0.26005868465845816,
+   "generalization_gap_val_minus_test": 0.26076269149780273,
+   "inference_ms_cpu": {
+    "device": "cpu",
+    "name": "CPU",
+    "threads": 4,
+    "torch": "2.14.0+cpu",
+    "runs": 300,
+    "mean_ms": 5.215298333544827,
+    "median_ms": 4.874350001045968,
+    "std_ms": 1.7126557811758698,
+    "p95_ms": 8.591399993747473
+   },
+   "inference_ms_gpu": {
+    "device": "cuda",
+    "name": "NVIDIA GeForce MX330",
+    "threads": 4,
+    "torch": "2.14.1+cu126",
+    "runs": 300,
+    "mean_ms": 4.497206333326176,
+    "median_ms": 4.209349994198419,
+    "std_ms": 1.3857851945823836,
+    "p95_ms": 7.332499997573905
+   },
+   "per_person_test": {
+    "02": {
+     "videos": 7610
+    }
+   },
+   "agrees_with_training_log": true,
+   "training_log_test_top1": 0.7360052466392517,
+   "training_log_test_top5": 0.8932982683181763,
+   "training_log_test_loss": 1.2883827686309814,
+   "note_log": "the training evaluated on the GPU with mixed precision; this evaluation is fp32 on the CPU: a difference of 1-2 videos (<= 0.03%) is expected",
+   "checkpoint": "outputs\\runs\\holdout_02_cnn_transformer_noflip_s0\\best.pt",
+   "checkpoint_size_mb": 5.629855,
+   "checkpoint_size_mib": 5.369048118591309,
+   "parameters": 1402803,
+   "evaluation_seconds": 61.9
+  },
+  {
+   "fold": "holdout_03",
+   "held_out_person": "03",
+   "n_train": 12714,
+   "n_val": 2398,
+   "n_test": 2457,
+   "n_test_skipped_bad": 0,
+   "best_epoch": 32,
+   "epochs_run": 42,
+   "train_loss": 0.8379854054161997,
+   "train_acc": 0.9969223484848485,
+   "val_loss": 0.06791402399539948,
+   "val_acc": 0.9966638684272766,
+   "val_top5": 1.0,
+   "val_macro_f1": 0.9966761129744836,
+   "test_loss": 1.1745394468307495,
+   "top1": 0.7720797657966614,
+   "top5": 0.9332519173622131,
+   "macro_precision": 0.725073254922965,
+   "macro_recall": 0.7350051941306324,
+   "macro_f1": 0.6933398295730596,
+   "weighted_f1": 0.7520788475549323,
+   "correct": 1897,
+   "total": 2457,
+   "mean_confidence": 0.8387497663497925,
+   "mean_confidence_correct": 0.8787122368812561,
+   "mean_confidence_wrong": 0.7033764719963074,
+   "generalization_gap_train_minus_test": 0.22484258268818713,
+   "generalization_gap_val_minus_test": 0.22458410263061523,
+   "inference_ms_cpu": {
+    "device": "cpu",
+    "name": "CPU",
+    "threads": 4,
+    "torch": "2.14.0+cpu",
+    "runs": 300,
+    "mean_ms": 4.284748333593598,
+    "median_ms": 3.973550003138371,
+    "std_ms": 1.0282644570484092,
+    "p95_ms": 6.273199993302114
+   },
+   "inference_ms_gpu": {
+    "device": "cuda",
+    "name": "NVIDIA GeForce MX330",
+    "threads": 4,
+    "torch": "2.14.1+cu126",
+    "runs": 300,
+    "mean_ms": 4.081741332823488,
+    "median_ms": 3.9850000030128285,
+    "std_ms": 1.0514359039960846,
+    "p95_ms": 5.831500006024726
+   },
+   "per_person_test": {
+    "03": {
+     "videos": 2457
+    }
+   },
+   "agrees_with_training_log": true,
+   "training_log_test_top1": 0.7720797657966614,
+   "training_log_test_top5": 0.9332519173622131,
+   "training_log_test_loss": 1.1744590997695923,
+   "note_log": "the training evaluated on the GPU with mixed precision; this evaluation is fp32 on the CPU: a difference of 1-2 videos (<= 0.03%) is expected",
+   "checkpoint": "outputs\\runs\\holdout_03_cnn_transformer_noflip_s0\\best.pt",
+   "checkpoint_size_mb": 5.629855,
+   "checkpoint_size_mib": 5.369048118591309,
+   "parameters": 1402803,
+   "evaluation_seconds": 29.0
+  }
+ ],
+ "aggregate": {
+  "metrics": {
+   "top1": {
+    "mean": 0.7649806141853333,
+    "std": 0.026158542597544476,
+    "values": [
+     0.7868568301200867,
+     0.7360052466392517,
+     0.7720797657966614
+    ]
+   },
+   "top5": {
+    "mean": 0.9188118577003479,
+    "std": 0.02215944072699938,
+    "values": [
+     0.9298853874206543,
+     0.8932982683181763,
+     0.9332519173622131
+    ]
+   },
+   "macro_precision": {
+    "mean": 0.7649879374624297,
+    "std": 0.03936332329530105,
+    "values": [
+     0.8037757011698214,
+     0.7661148562945024,
+     0.725073254922965
+    ]
+   },
+   "macro_recall": {
+    "mean": 0.7533620964393011,
+    "std": 0.030419807068222292,
+    "values": [
+     0.7884757122410859,
+     0.7366053829461852,
+     0.7350051941306324
+    ]
+   },
+   "macro_f1": {
+    "mean": 0.7262705977352617,
+    "std": 0.0384926221641411,
+    "values": [
+     0.7685885511713959,
+     0.7168834124613296,
+     0.6933398295730596
+    ]
+   },
+   "weighted_f1": {
+    "mean": 0.746331123346646,
+    "std": 0.02770547639698315,
+    "values": [
+     0.7707119153808861,
+     0.7162026071041193,
+     0.7520788475549323
+    ]
+   },
+   "test_loss": {
+    "mean": 1.160210371017456,
+    "std": 0.13593552981195783,
+    "values": [
+     1.017677903175354,
+     1.2884137630462646,
+     1.1745394468307495
+    ]
+   },
+   "val_loss": {
+    "mean": 0.07426447918017705,
+    "std": 0.012435839691141898,
+    "values": [
+     0.08859335631132126,
+     0.06628605723381042,
+     0.06791402399539948
+    ]
+   },
+   "val_acc": {
+    "mean": 0.9952514171600342,
+    "std": 0.002537098033555118,
+    "values": [
+     0.9923224449157715,
+     0.9967679381370544,
+     0.9966638684272766
+    ]
+   },
+   "train_loss": {
+    "mean": 0.8542308766078598,
+    "std": 0.017706162950648405,
+    "values": [
+     0.873104040369843,
+     0.8516031840375362,
+     0.8379854054161997
+    ]
+   },
+   "train_acc": {
+    "mean": 0.9950579265941862,
+    "std": 0.002522643780094997,
+    "values": [
+     0.9921875,
+     0.9960639312977099,
+     0.9969223484848485
+    ]
+   },
+   "mean_confidence": {
+    "mean": 0.7863827149073283,
+    "std": 0.046697755756936764,
+    "values": [
+     0.7490659356117249,
+     0.7713324427604675,
+     0.8387497663497925
+    ]
+   },
+   "best_epoch": {
+    "mean": 23.666666666666668,
+    "std": 8.020806277010642,
+    "values": [
+     16,
+     23,
+     32
+    ]
+   },
+   "generalization_gap_train_minus_test": {
+    "mean": 0.23007731240885287,
+    "std": 0.027736991488560386,
+    "values": [
+     0.20533066987991333,
+     0.26005868465845816,
+     0.22484258268818713
+    ]
+   },
+   "generalization_gap_val_minus_test": {
+    "mean": 0.23027080297470093,
+    "std": 0.02808372470938544,
+    "values": [
+     0.20546561479568481,
+     0.26076269149780273,
+     0.22458410263061523
+    ]
+   }
+  },
+  "weighted_accuracy": 0.7627639592464,
+  "total_test_videos": 17569,
+  "correct_total": 13401,
+  "best_fold": {
+   "fold": "holdout_01",
+   "top1": 0.7868568301200867
+  },
+  "weakest_fold": {
+   "fold": "holdout_02",
+   "top1": 0.7360052466392517
+  },
+  "generalization_gap": {
+   "train_minus_test_mean": 0.23007731240885287,
+   "val_minus_test_mean": 0.23027080297470093,
+   "note": "gap = accuracy on the training / validation data minus top-1 on the unseen signer (validation is from the SAME signers as training, so it is a small gap by design)"
+  },
+  "inference_ms": {
+   "cpu_mean": 4.887614333533242,
+   "gpu_mean": 4.247046555457119
+  }
+ },
+ "clustering": {
+  "words": [
+   {
+    "id": "0261",
+    "ar": "قديم",
+    "en": "old",
+    "videos": 108
+   },
+   {
+    "id": "0288",
+    "ar": "يمين",
+    "en": "right",
+    "videos": 108
+   },
+   {
+    "id": "0264",
+    "ar": "غدر",
+    "en": "betrayal",
+    "videos": 108
+   },
+   {
+    "id": "0178",
+    "ar": "يزرع",
+    "en": "plant",
+    "videos": 151
+   },
+   {
+    "id": "0305",
+    "ar": "غرفة نوم",
+    "en": "bedroom",
+    "videos": 110
+   },
+   {
+    "id": "0218",
+    "ar": "ناس",
+    "en": "people",
+    "videos": 108
+   },
+   {
+    "id": "0200",
+    "ar": "رضيع",
+    "en": "baby",
+    "videos": 108
+   },
+   {
+    "id": "0291",
+    "ar": "تفضل",
+    "en": "here you are",
+    "videos": 109
+   },
+   {
+    "id": "0289",
+    "ar": "أهلا وسهلاً",
+    "en": "welcome",
+    "videos": 108
+   },
+   {
+    "id": "0231",
+    "ar": "فقير",
+    "en": "poor",
+    "videos": 108
+   }
+  ],
+  "n_videos": 1126,
+  "persons": {
+   "01": 502,
+   "02": 501,
+   "03": 123
+  },
+  "method": "the pooled embedding before the classification layer (192-d, from each fold's checkpoint) of every unique video of the 10 words of the 3 persons -> StandardScaler -> PCA(50, random_state=seed) -> KMeans(k=10, n_init=10, random_state=seed)",
+  "seed": 20261209,
+  "per_fold": {
+   "holdout_01": {
+    "n_videos": 1126,
+    "embedding_dim": 192,
+    "pca_explained_variance": 0.9882438778877258,
+    "ari_word": 0.9429414901004081,
+    "nmi_word": 0.9663293517349683,
+    "ari_person": 0.007014387770145143,
+    "nmi_person": 0.027384712649032573,
+    "unseen_person_only": {
+     "n_videos": 502,
+     "ari_word": 0.9055432697646123,
+     "nmi_word": 0.9483601360578957
+    },
+    "skipped_bad": 0
+   },
+   "holdout_02": {
+    "n_videos": 1126,
+    "embedding_dim": 192,
+    "pca_explained_variance": 0.9869729280471802,
+    "ari_word": 0.9355618430240902,
+    "nmi_word": 0.9497716661420187,
+    "ari_person": 0.001778228705828536,
+    "nmi_person": 0.019525725574157556,
+    "unseen_person_only": {
+     "n_videos": 501,
+     "ari_word": 0.8706350006235951,
+     "nmi_word": 0.9159996400676396
+    },
+    "skipped_bad": 0
+   },
+   "holdout_03": {
+    "n_videos": 1126,
+    "embedding_dim": 192,
+    "pca_explained_variance": 0.9950557351112366,
+    "ari_word": 0.9854750535761257,
+    "nmi_word": 0.9888565438570979,
+    "ari_person": 0.0017476762498453437,
+    "nmi_person": 0.024758296175011883,
+    "unseen_person_only": {
+     "n_videos": 123,
+     "ari_word": 0.9740933045020782,
+     "nmi_word": 0.9765144917485146
+    },
+    "skipped_bad": 0
+   }
+  },
+  "mean": {
+   "ari_word": 0.9546594622335413,
+   "nmi_word": 0.9683191872446949,
+   "ari_person": 0.0035134309086063413,
+   "nmi_person": 0.023889578132734002
+  },
+  "std": {
+   "ari_word": 0.026940959524256455,
+   "nmi_word": 0.019618269559711434,
+   "ari_person": 0.0030319560638156296,
+   "nmi_person": 0.004000865248730264
+  }
+ },
+ "game_attempts": {
+  "n_attempts": 67,
+  "words": [
+   "0192",
+   "0195",
+   "0202",
+   "0207",
+   "0221",
+   "0289",
+   "0290",
+   "0291",
+   "0292",
+   "0293",
+   "0294",
+   "0295",
+   "0296",
+   "0297",
+   "0298"
+  ],
+  "files": [
+   "20261208_201048_0290_fail.npz",
+   "20261208_201112_0290_fail.npz",
+   "20261208_201124_0290_fail.npz",
+   "20261208_201152_0290_fail.npz",
+   "20261208_201204_0290_fail.npz",
+   "20261208_201215_0290_ok.npz",
+   "20261208_201243_0291_fail.npz",
+   "20261208_201314_0290_ok.npz",
+   "20261209_211916_0290_ok.npz",
+   "20261209_211930_0291_fail.npz",
+   "20261209_211945_0291_ok.npz",
+   "20261209_211959_0289_fail.npz",
+   "20261209_212035_0289_ok.npz",
+   "20261209_212100_0293_fail.npz",
+   "20261209_212114_0293_fail.npz",
+   "20261209_212302_0293_fail.npz",
+   "20261209_212315_0293_fail.npz",
+   "20261209_212326_0293_fail.npz",
+   "20261209_212357_0290_ok.npz",
+   "20261209_212409_0291_fail.npz",
+   "20261209_212420_0291_ok.npz",
+   "20261209_212430_0289_ok.npz",
+   "20261209_212449_0293_ok.npz",
+   "20261209_212519_0192_ok.npz",
+   "20261209_221831_0192_ok.npz",
+   "20261209_221845_0207_fail.npz",
+   "20261209_221900_0207_fail.npz",
+   "20261209_221913_0207_fail.npz",
+   "20261209_221933_0207_fail.npz",
+   "20261209_221944_0207_fail.npz",
+   "20261209_221954_0207_fail.npz",
+   "20261209_222017_0207_fail.npz",
+   "20261217_104424_0192_fail.npz",
+   "20261217_104453_0192_ok.npz",
+   "20261217_104507_0207_ok.npz",
+   "20261217_104539_0221_ok.npz",
+   "20261217_104706_0195_ok.npz",
+   "20261217_104723_0202_fail.npz",
+   "20261217_104832_0202_ok.npz",
+   "20261217_112704_0192_ok.npz",
+   "20261217_143237_0290_fail.npz",
+   "20261217_143313_0290_ok.npz",
+   "20261217_143330_0291_fail.npz",
+   "20261217_143345_0291_ok.npz",
+   "20261217_173832_0290_ok.npz",
+   "20261217_173915_0292_ok.npz",
+   "20261217_173931_0294_fail.npz",
+   "20261217_173947_0294_fail.npz",
+   "20261217_174016_0294_fail.npz",
+   "20261217_174033_0294_ok.npz",
+   "20261217_174042_0291_ok.npz",
+   "20261221_155718_0290_ok.npz",
+   "20261221_155727_0292_fail.npz",
+   "20261221_155739_0292_fail.npz",
+   "20261221_155751_0292_ok.npz",
+   "20261221_155804_0294_ok.npz",
+   "20261221_155818_0291_ok.npz",
+   "20261221_155834_0298_ok.npz",
+   "20261221_155853_0289_ok.npz",
+   "20261221_155905_0295_fail.npz",
+   "20261221_155917_0295_fail.npz",
+   "20261221_155934_0295_ok.npz",
+   "20261221_155951_0293_ok.npz",
+   "20261221_160012_0296_fail.npz",
+   "20261221_160023_0296_fail.npz",
+   "20261221_160033_0296_ok.npz",
+   "20261221_160049_0297_fail.npz"
+  ],
+  "note": "the cut sign of every attempt (game_attempts/*.npz, a player the models never saw). 'recorded' = the frame as the game fed it at the time; 'current_rule' = as the game feeds it now (the rule of the hand changed: a 'right' profile no longer flips on top of the camera calibration, so for those attempts the model gets the mirror image of the recorded sign); 'played' = only that sign, 'auto' = the mirrored sign is also tried and used only if the requested word is its top-1 (strict) and not a side word, like the game. Top-3 = the requested word is among the 3 most probable words (the game accepts it with one star).",
+  "per_model": {
+   "holdout_01": {
+    "recorded": {
+     "played": {
+      "n": 67,
+      "top1": 15,
+      "top3": 19
+     },
+     "auto": {
+      "n": 67,
+      "top1": 34,
+      "top3": 38
+     }
+    },
+    "current_rule": {
+     "played": {
+      "n": 67,
+      "top1": 30,
+      "top3": 35
+     },
+     "auto": {
+      "n": 67,
+      "top1": 34,
+      "top3": 39
+     }
+    },
+    "by_profile_current_rule_auto": {
+     "no profile": {
+      "n": 40,
+      "top1": 18,
+      "top3": 21
+     },
+     "right": {
+      "n": 27,
+      "top1": 16,
+      "top3": 18
+     }
+    }
+   },
+   "holdout_02": {
+    "recorded": {
+     "played": {
+      "n": 67,
+      "top1": 8,
+      "top3": 19
+     },
+     "auto": {
+      "n": 67,
+      "top1": 29,
+      "top3": 37
+     }
+    },
+    "current_rule": {
+     "played": {
+      "n": 67,
+      "top1": 20,
+      "top3": 32
+     },
+     "auto": {
+      "n": 67,
+      "top1": 29,
+      "top3": 39
+     }
+    },
+    "by_profile_current_rule_auto": {
+     "no profile": {
+      "n": 40,
+      "top1": 14,
+      "top3": 20
+     },
+     "right": {
+      "n": 27,
+      "top1": 15,
+      "top3": 19
+     }
+    }
+   },
+   "holdout_03": {
+    "recorded": {
+     "played": {
+      "n": 67,
+      "top1": 11,
+      "top3": 15
+     },
+     "auto": {
+      "n": 67,
+      "top1": 27,
+      "top3": 31
+     }
+    },
+    "current_rule": {
+     "played": {
+      "n": 67,
+      "top1": 22,
+      "top3": 30
+     },
+     "auto": {
+      "n": 67,
+      "top1": 27,
+      "top3": 35
+     }
+    },
+    "by_profile_current_rule_auto": {
+     "no profile": {
+      "n": 40,
+      "top1": 15,
+      "top3": 18
+     },
+     "right": {
+      "n": 27,
+      "top1": 12,
+      "top3": 17
+     }
+    }
+   },
+   "final_all_persons": {
+    "recorded": {
+     "played": {
+      "n": 67,
+      "top1": 13,
+      "top3": 18
+     },
+     "auto": {
+      "n": 67,
+      "top1": 33,
+      "top3": 37
+     }
+    },
+    "current_rule": {
+     "played": {
+      "n": 67,
+      "top1": 23,
+      "top3": 34
+     },
+     "auto": {
+      "n": 67,
+      "top1": 33,
+      "top3": 43
+     }
+    },
+    "by_profile_current_rule_auto": {
+     "no profile": {
+      "n": 40,
+      "top1": 18,
+      "top3": 22
+     },
+     "right": {
+      "n": 27,
+      "top1": 15,
+      "top3": 21
+     }
+    }
+   }
+  },
+  "mean_over_the_3_folds": {
+   "recorded": {
+    "played": {
+     "top1_mean": 0.1691542288557214,
+     "top3_mean": 0.26368159203980096,
+     "top1_std": 0.05241618782513801,
+     "top3_std": 0.034468672787440334
+    },
+    "auto": {
+     "top1_mean": 0.44776119402985076,
+     "top3_mean": 0.5273631840796019,
+     "top1_std": 0.053814198141253586,
+     "top3_std": 0.05650655070448034
+    }
+   },
+   "current_rule": {
+    "played": {
+     "top1_mean": 0.3582089552238806,
+     "top3_mean": 0.4825870646766169,
+     "top1_std": 0.07897765107655495,
+     "top3_std": 0.037561365349605684
+    },
+    "auto": {
+     "top1_mean": 0.44776119402985076,
+     "top3_mean": 0.5621890547263682,
+     "top1_std": 0.053814198141253586,
+     "top3_std": 0.03446867278744038
+    }
+   }
+  }
+ },
+ "split_file": {
+  "file": "split_and_exclusions.json",
+  "sha256": "b9bb8a845c5ae5c0ad6ad884a9317c07ae4250dc0de255a0298800252e12243c",
+  "size_mb": 3.89,
+  "counts": {
+   "unique_videos_used": 17569,
+   "mislabeled_removed": 42,
+   "duplicates_removed": 1120,
+   "raw_videos": 18731,
+   "folds": {
+    "holdout_01": {
+     "train": 8504,
+     "val": 1563,
+     "test": 7502
+    },
+    "holdout_02": {
+     "train": 8412,
+     "val": 1547,
+     "test": 7610
+    },
+    "holdout_03": {
+     "train": 12714,
+     "val": 2398,
+     "test": 2457
+    }
+   }
+  }
+ }
+}
