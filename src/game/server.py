@@ -87,8 +87,10 @@ class Engine:
         self.cameras, self.camera_sel, self.camera_reason, self.camera_missing, self._reopen = [], None, "", None, False
         self.settings = gset.SettingsStore(settings_path)
         self.preview = preview or self.settings.preview                      # what the player sees: "mirror" | "normal" (display only)
-        # the frame is flipped before MediaPipe when exactly one of cli_flip / cal_flip is true. cli_flip = the right hand: --dominant-hand if it was given,
-        # else the dominant hand of the profile that plays (left when there is none)
+        # the frame is flipped before MediaPipe when exactly one of cli_flip / cal_flip is true. cal_flip = the camera calibration (a normal camera is flipped: the
+        # picture of the dataset is a mirror picture, and there its signers' moving hand is on the right half). cli_flip = an EXTRA flip for a LEFT-handed player:
+        # --dominant-hand if it was given, else the dominant hand of the profile that plays (right when there is none). A right-handed player needs no extra flip:
+        # the calibration alone already puts the right hand on the right half of the picture (measured: docs/evidence/orientation_vs_calibration.md)
         self.hand_cli, self.cal_flip, self.cli_flip, self.flipped = dominant_hand, False, False, False
         self.profiles, self.profile = profiles, None
         self._activate_profile()
@@ -190,8 +192,8 @@ class Engine:
         self._apply_hand()
 
     def _apply_hand(self):
-        hand = self.hand_cli or (self.profile["dominant_hand"] if self.profile else "left")
-        self.cli_flip = hand == "right"
+        hand = self.hand_cli or (self.profile["dominant_hand"] if self.profile else "right")
+        self.cli_flip = hand == "left"
         self._apply_flip()
 
     def _need_profiles(self):
@@ -1424,8 +1426,8 @@ def add_engine_args(a):
     a.add_argument("--no-auto-tune", action="store_true", help="do not touch the camera settings (autofocus / auto exposure) and do not brighten a dark picture")
     a.add_argument("--video", default=None, help="play a video file instead of the camera (tests)")
     a.add_argument("--dominant-hand", choices=["left", "right"], default=None,
-                   help="the player's dominant hand; right = flip the frame before MediaPipe (on top of the automatic camera calibration, which already decides the "
-                        "flip for a camera). Default: the hand in the profile of the player (left without a profile). Given here, it wins for this run")
+                   help="the player's dominant hand; left = flip the frame once more before MediaPipe, right = no extra flip (the automatic camera calibration already decides the "
+                        "flip for a camera). Default: the hand in the profile of the player (right without a profile). Given here, it wins for this run")
     a.add_argument("--profiles", default=None, help="player profiles file (default game_data/profiles.json)")
     a.add_argument("--no-profiles", action="store_true", help="one anonymous player (--progress), no registration screen (tests)")
     a.add_argument("--preview", choices=["mirror", "normal"], default=None,

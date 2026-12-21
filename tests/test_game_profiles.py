@@ -191,23 +191,60 @@ def engine(tmp_path, hand_cli=None, profiles=True):
     return e
 
 
-def test_the_hand_of_the_profile_is_the_flip_before_mediapipe(tmp_path):
-    # why: "right" = --dominant-hand right (the frame is flipped); a hand given on the command line wins for the run
+def test_the_hand_of_the_profile_is_the_extra_flip_of_a_left_handed_player(tmp_path):
+    # why: the camera calibration already puts a right hand on the right half of the picture (the side where the dataset signers move their hand): "right" = no extra flip,
+    # "left" = one extra flip, nobody yet = right. A hand given on the command line wins for the run. (The old rule flipped the right hand again and cancelled the calibration.)
     e = engine(tmp_path)
-    assert e.cli_flip is False and e.flipped is False                   # nobody yet: left, like the old default
+    assert e.cli_flip is False and e.flipped is False                   # nobody yet: right
     e.create_profile(dict(GOOD, dominant_hand="right"))
-    assert e.cli_flip is True and e.flipped is True
-    e.create_profile(dict(GOOD, name="ليلى", dominant_hand="left"))
     assert e.cli_flip is False and e.flipped is False
+    e.create_profile(dict(GOOD, name="ليلى", dominant_hand="left"))
+    assert e.cli_flip is True and e.flipped is True
     e.cal_flip = True
     e._apply_hand()
-    assert e.flipped is True                                           # the camera calibration still combines (xor) with the hand
+    assert e.flipped is False                                          # the camera calibration still combines (xor) with the hand
     e.update_profile(e.profile["id"], dict(GOOD, name="ليلى", dominant_hand="right"))
-    assert e.cli_flip is True and e.flipped is False
+    assert e.cli_flip is False and e.flipped is True
     (tmp_path / "x").mkdir()
     forced = engine(tmp_path / "x", hand_cli="left")
     forced.create_profile(dict(GOOD, dominant_hand="right"))
-    assert forced.cli_flip is False                                    # --dominant-hand left wins over the profile
+    assert forced.cli_flip is True                                     # --dominant-hand left wins over the profile
+
+
+@pytest.mark.parametrize("hand, raw_mirrored, flipped", [("right", False, True), ("right", True, False), ("left", False, False), ("left", True, True)])
+def test_the_flip_of_every_combination_of_hand_and_camera(tmp_path, hand, raw_mirrored, flipped):
+    # why: normal camera (the calibration says: flip) / mirror camera (no flip) x right / left hand. And the point of all of it: in every combination the signing hand of the
+    # player ends on the RIGHT half of the picture the model gets (the side where the dataset signers' moving hand is: 'L' slot, 88% of the videos; position only)
+    from game import calibration as cal
+    e = engine(tmp_path)
+    e.create_profile(dict(GOOD, dominant_hand=hand))
+    e.cal_flip = cal.needs_flip(raw_mirrored)                          # what the calibration of this camera decides
+    e._apply_hand()
+    assert e.flipped is flipped
+    # raw picture: a normal camera shows the player's RIGHT hand on the left of the picture, a mirror camera on the right (the left hand the opposite)
+    x_raw = {("right", False): 0.3, ("right", True): 0.7, ("left", False): 0.7, ("left", True): 0.3}[(hand, raw_mirrored)]
+    x_model = 1.0 - x_raw if e.flipped else x_raw
+    assert x_model == pytest.approx(0.7)
+
+
+def test_a_hand_given_on_the_command_line_wins_in_every_camera(tmp_path):
+    from game import calibration as cal
+    for cli, raw_mirrored, flipped in [("right", False, True), ("right", True, False), ("left", False, False), ("left", True, True)]:
+        e = engine(tmp_path / f"{cli}{raw_mirrored}", hand_cli=cli)
+        (tmp_path / f"{cli}{raw_mirrored}").mkdir(exist_ok=True)
+        e.create_profile(dict(GOOD, dominant_hand="left" if cli == "right" else "right"))      # the profile says the opposite: the command line wins
+        e.cal_flip = cal.needs_flip(raw_mirrored)
+        e._apply_hand()
+        assert e.flipped is flipped
+
+
+def test_the_orientation_helper_stays_on_as_a_protection(tmp_path):
+    # why: the automatic try of the mirrored sign (strict) is kept on top of the new rule, for the words a player signs with the other hand
+    from game import variants
+    cfg = logic.load_config()
+    assert cfg.orientation["auto"] is True and cfg.orientation["strict"] is True
+    v = variants.Variants(cfg.orientation, cfg.duration)
+    assert v.orientations("0290") == ("asis", "mirror") and v.orientations("0287") == ("asis",)
 
 
 def test_every_player_has_his_own_progress_and_an_open_round_is_saved_for_the_right_one(tmp_path):

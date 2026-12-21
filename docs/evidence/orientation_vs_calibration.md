@@ -13,6 +13,16 @@ Made by `scripts/orientation_vs_calibration.py` from the 67 word attempts in `ga
 
 After the calibration, among the attempts where one orientation gives the word: with flip = True the mirrored sign was needed in 1 of 6, with flip = False in 12 of 15 (Fisher exact p = 0.014).
 
+## What the new rule of the hand would have given on these attempts
+
+Judged as the game judges (requested word within the top 3). 'old' = the rule that was used, 'new' = right: no extra flip, left: one extra flip, nobody: right. 'with the automatic try' = the mirrored sign is tried as well (strict, never for side words), as in the game; 'alone' = only the sign as the model gets it.
+
+| group                                                   |   attempts |   stored result |   old (recomputed) |   new |   old, alone |   new, alone |   flip changes |
+|:--------------------------------------------------------|-----------:|----------------:|-------------------:|------:|-------------:|-------------:|---------------:|
+| all attempts                                            |         67 |              32 |                 37 |    43 |           18 |           34 |             27 |
+| profile 'right' (flip was cancelled by the calibration) |         27 |              15 |                 15 |    21 |            3 |           19 |             27 |
+| no profile (unchanged)                                  |         40 |              17 |                 22 |    22 |           15 |           15 |              0 |
+
 ## Free translation: the requested word is the written word (>= 50%)
 
 - as played only (before): 11 of 67 attempts

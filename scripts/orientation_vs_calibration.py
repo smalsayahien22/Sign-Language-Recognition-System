@@ -6,6 +6,11 @@ Every attempt is classified as played and mirrored (the same preparation as the 
 'as played' = of the played sign only, 'both' / 'neither' as it says. The configuration of each attempt is read from the file: input_flipped_before_mediapipe (the flip the game
 used: camera calibration xor the dominant hand of the profile), the profile, and the time against the calibration time of the camera in game_data/settings.json.
 Also the free translation: as played only (before) against the clearer of the two orientations (now).
+
+The RULE OF THE HAND changed (server.Engine._apply_hand): before, a right-handed profile flipped the frame on top of the camera calibration (and cancelled it); now "right" = no extra flip,
+"left" = one extra flip, nobody yet = right. For every old attempt the script works out what the new rule would have given: the calibration part of its flip = the flip it had xor the old hand
+flip; the new flip = that xor the new hand flip; when the new flip differs the model would have got the mirror image of the sign (the mirrored sign is used for it; flipping the frame before
+MediaPipe is almost the same). The attempt is then judged as the game does (requested word within the top 3; the mirrored sign tried as well, strictly, except for side words).
 """
 import argparse
 import glob
@@ -23,9 +28,18 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import prepare_data as pp  # noqa: E402
 import sentence_eval as se  # noqa: E402
 import sign_logic as sl  # noqa: E402
-from game import variants  # noqa: E402
+from game import logic, variants  # noqa: E402
 
 CKPT = ROOT / "outputs" / "runs" / "final_all_persons_cnn_transformer_noflip_n23" / "best.pt"
+
+
+def game_success(Pa, Pm, k, classes, v, use_auto=True):
+    """The result of the game for a sign whose probabilities as played / mirrored are Pa, Pm and the requested class index k (the rule of logic.evaluate: the word within the top 3)."""
+    word = classes[k]
+    idx = v.pick(np.stack([Pa, Pm]), k) if use_auto and v.auto_orientation and word not in v.side else 0
+    p = (Pa, Pm)[idx]
+    top = [(classes[int(i)], float(p[i])) for i in np.argsort(-p)[:10]]
+    return logic.evaluate(top, word, logic.load_config()).success
 
 
 def main():
@@ -61,9 +75,17 @@ def main():
         P = variants.probs_of(e.model, [s, pp.mirror_sample(s)])
         k = e.classes.index(tgt)
         a_ok, m_ok = int(np.argmax(P[0])) == k, int(np.argmax(P[1])) == k
+        hand = (pr or {}).get("dominant_hand")
+        flip_old = bool(st.get("input_flipped_before_mediapipe"))
+        cal_part = flip_old != (hand == "right")                              # the old rule flipped for "right" only
+        flip_new = cal_part != ((hand or "right") == "left")                 # the new rule: extra flip for "left" only, nobody = right
+        Pn = P[::-1] if flip_new != flip_old else P                          # the model would have got the mirror image
+        res = json.loads(str(d["result"]))
         pick = e.variants.pick_free(P, e.classes)
         rows.append(dict(time=ts, word=tgt, flip=bool(st.get("input_flipped_before_mediapipe")), hand=(pr or {}).get("dominant_hand") or "no profile", after_cal=ts > first_cal,
-                         needs="both" if a_ok and m_ok else "as played" if a_ok else "mirror" if m_ok else "neither", free_old=a_ok and P[0].max() >= 0.5, free_new=int(np.argmax(P[pick])) == k and P[pick].max() >= 0.5))
+                         needs="both" if a_ok and m_ok else "as played" if a_ok else "mirror" if m_ok else "neither", free_old=a_ok and P[0].max() >= 0.5, free_new=int(np.argmax(P[pick])) == k and P[pick].max() >= 0.5,
+                         stored=bool(res["success"]), old_sim=game_success(P[0], P[1], k, e.classes, e.variants), new_sim=game_success(Pn[0], Pn[1], k, e.classes, e.variants),
+                         old_alone=game_success(P[0], P[1], k, e.classes, e.variants, False), new_alone=game_success(Pn[0], Pn[1], k, e.classes, e.variants, False), changed=flip_new != flip_old))
     df = pd.DataFrame(rows)
     df["period"] = np.where(df.after_cal, "after the calibration", "before the calibration")
     tab = df.groupby(["period", "flip", "hand"]).needs.value_counts().unstack(fill_value=0)
@@ -82,6 +104,12 @@ def main():
           tab.to_markdown(), "",
           f"After the calibration, among the attempts where one orientation gives the word: with flip = True the mirrored sign was needed in {t_.get(True, (0, 0))[0]} of {sum(t_.get(True, (0, 0)))}, with flip = False in "
           f"{t_.get(False, (0, 0))[0]} of {sum(t_.get(False, (0, 0)))} (Fisher exact p = {p:.3f}).", "",
+          "## What the new rule of the hand would have given on these attempts", "",
+          "Judged as the game judges (requested word within the top 3). 'old' = the rule that was used, 'new' = right: no extra flip, left: one extra flip, nobody: right. "
+          "'with the automatic try' = the mirrored sign is tried as well (strict, never for side words), as in the game; 'alone' = only the sign as the model gets it.", "",
+          pd.DataFrame([dict(group=name, attempts=len(g), **{"stored result": int(g.stored.sum()), "old (recomputed)": int(g.old_sim.sum()), "new": int(g.new_sim.sum()),
+                                                            "old, alone": int(g.old_alone.sum()), "new, alone": int(g.new_alone.sum()), "flip changes": int(g.changed.sum())})
+                        for name, g in [("all attempts", df), ("profile 'right' (flip was cancelled by the calibration)", df[df.hand == "right"]), ("no profile (unchanged)", df[df.hand == "no profile"])]]).to_markdown(index=False), "",
           "## Free translation: the requested word is the written word (>= 50%)", "",
           f"- as played only (before): {int(df.free_old.sum())} of {len(df)} attempts", f"- the clearer of as played / mirrored (now): {int(df.free_new.sum())} of {len(df)} attempts", "",
           "## Per attempt", "", df.assign(time=df.time.dt.strftime("%m-%d %H:%M:%S"))[["time", "word", "flip", "hand", "period", "needs"]].to_markdown(index=False), ""]
