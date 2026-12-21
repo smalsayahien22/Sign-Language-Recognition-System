@@ -161,13 +161,16 @@ def test_free_text_adds_a_word_only_above_the_confidence_and_keeps_the_guesses()
 
 
 # ----------------------------------------------------------------------------- the engine with synthetic frames
-def engine(tmp_path, mode="continuous", profiles=None):
+def engine(tmp_path, mode="continuous", profiles=None, fix=None):
     pytest.importorskip("cv2")
     pytest.importorskip("mediapipe")
     pytest.importorskip("torch")
     import dataclasses
     from game import readiness, server
-    cfg = dataclasses.replace(CFG, sentences=dict(CFG.sentences, mode=mode))
+    sc = dict(CFG.sentences, mode=mode)
+    if fix is not None:
+        sc["continuous_fix"] = dict(CFG.sentences["continuous_fix"], enabled=True, **fix)
+    cfg = dataclasses.replace(CFG, sentences=sc)
     e = server.Engine.__new__(server.Engine)
     e.cfg, e.lock, e.phase, e.notice, e.video, e.time_left = cfg, threading.RLock(), "idle", None, None, 0.0
     e.worlds = logic.build_worlds(cfg)
@@ -178,6 +181,8 @@ def engine(tmp_path, mode="continuous", profiles=None):
     e.free, e.free_text = None, sent.FreeText(0.5)
     e.profiles, e.profile = profiles, None
     e.calib_active = False
+    e.log_path = tmp_path / "logs" / "sentence_log.txt"
+    e.info.update(camera_name="UGREEN Camera", camera="1280x720")
     return e
 
 
@@ -667,3 +672,240 @@ def test_the_recordings_of_sentences_are_not_tracked_by_git():
     root = Path(__file__).resolve().parent.parent
     lines = {ln.strip() for ln in (root / ".gitignore").read_text(encoding="utf-8").splitlines()}
     assert "sentence_recordings/" in lines and "game_attempts/" in lines
+
+
+# ----------------------------------------------------------------------------- word by word is the default, the setting, the record of every attempt, the prepared fix
+def start_sentence_attempt(e, sid=None, mode="word_by_word"):
+    e.select_world("sentences")
+    if sid:
+        while e.round.current_word.id != sid:
+            e.round.index += 1
+    e.start_attempt()
+    return e._attempt
+
+
+def countdown(e, att, t0=0):
+    t = t0
+    for _ in range(200):
+        e._advance_attempt(att, t / 30.0, frame(t, False, False))
+        t += 1
+        if att["stage"] == "recording":
+            break
+    return t
+
+
+def test_word_by_word_is_the_default_and_continuous_is_a_choice_that_is_remembered(tmp_path):
+    # why: the continuous cutting did not work on the camera of the player (hands never go low): a window per word is the default, the old way stays as a setting
+    from game import settings as gset
+    assert CFG.sentences["mode"] == "word_by_word" and CFG.sentences["word_gap_seconds"] == 2.0
+    e = engine(tmp_path, mode="word_by_word")
+    e.cfg = CFG                                                          # the real config
+    e.select_world("sentences")
+    assert e._sentence_mode() == "word_by_word" and e._attempt_seconds() == 5.0
+    e.settings = gset.SettingsStore(tmp_path / "settings.json")
+    e.set_sentence_mode("continuous")
+    assert e._sentence_mode() == "continuous" and e.worlds_payload()[-1]["mode"] == "continuous"
+    assert gset.SettingsStore(tmp_path / "settings.json").sentence_mode == "continuous"        # remembered
+    with pytest.raises(ValueError):
+        e.set_sentence_mode("fast")
+    assert e._attempt_seconds() == 15.0
+    e.handle(dict(cmd="set_sentence_mode", mode="word_by_word"))
+    assert e._sentence_mode() == "word_by_word" and e._attempt_seconds() == 5.0
+    e.phase = "recording"
+    assert e.handle(dict(cmd="set_sentence_mode", mode="continuous"))["type"] == "error" and e._sentence_mode() == "word_by_word"     # not during an attempt
+    (tmp_path / "bad.json").write_text('{"sentence_mode": "x"}', encoding="utf-8")
+    assert gset.SettingsStore(tmp_path / "bad.json").sentence_mode is None                       # a wrong value in the file is ignored
+
+
+def test_between_two_words_the_page_gets_the_time_left_of_the_pause(tmp_path):
+    e = engine(tmp_path, mode="word_by_word")
+    s = next(x for x in e.sentence_world.words if len(x.word_ids) == 2)
+    e.round = None
+    e.select_world("sentences")
+    e.round.index = e.sentence_world.words.index(s)
+
+    def understood(raw, word):
+        p = np.full(len(e.classes), 0.001)
+        p[e.classes.index(word)] = 0.9
+        return p / p.sum(), dict(orientation="asis")
+    e._probs = understood
+    e.start_attempt()
+    att = e._attempt
+    t = countdown(e, att)
+    gaps, first = [], None
+    for k in range(40 * 30):
+        if e._attempt is None:
+            break
+        live = e._sentence_live()
+        if live and live["gap"]:
+            first = first or live
+            gaps.append(live["gap_left"])
+        e._advance_attempt(att, t / 30.0, frame(t, 20 < (k % 150) < 70, 20 < (k % 150) < 70))
+        t += 1
+    assert first and first["current"] == 2 and first["found"] == 1 and not first["can_finish"] and not first["recording"]
+    assert max(gaps) == pytest.approx(2.0, abs=0.1) and min(gaps) < 0.2 and gaps == sorted(gaps, reverse=True)
+
+
+def read_log(e):
+    return e.log_path.read_text(encoding="utf-8") if e.log_path.exists() else ""
+
+
+def test_a_cancelled_sentence_attempt_is_saved_with_its_reason_and_costs_nothing(tmp_path):
+    from game import readiness
+    e = engine(tmp_path, mode="word_by_word")
+    att = start_sentence_attempt(e)
+    for t in range(5):
+        e._advance_attempt(att, t / 30.0, frame(t, False, False))
+    e.ready = readiness.Readiness(False, "too_far", readiness.MESSAGES["too_far"])
+    e._advance_attempt(att, 1.0, frame(30, False, False))
+    e._advance_attempt(att, 2.0, frame(60, False, False))               # the position is lost for more than 0.7 s
+    assert e.phase == "idle" and e._attempt is None and e.round.hearts == CFG.hearts and "قرّب شوي" in e.notice
+    files = list((tmp_path / "attempts").glob("*_cancelled.npz"))
+    assert len(files) == 1
+    z = np.load(files[0])
+    assert str(z["status"]) == "cancelled" and "قرّب شوي" in str(z["reason"]) and json.loads(str(z["expected"])) == list(e.round.current_word.word_ids) and "pose" in z.files
+    assert "UGREEN Camera" in str(z["camera"]) and str(z["mode"]) == "play"
+    log = read_log(e)
+    assert "CANCELLED" in log and "قرّب شوي" in log and "UGREEN Camera 1280x720" in log and e.round.current_word.id in log and files[0].name in log
+
+
+def test_leaving_during_a_sentence_attempt_is_saved_too(tmp_path):
+    e = engine(tmp_path, mode="word_by_word")
+    att = start_sentence_attempt(e)
+    countdown(e, att)
+    e.abandon()
+    files = list((tmp_path / "attempts").glob("*_abandoned.npz"))
+    assert len(files) == 1 and "ABANDONED" in read_log(e) and e.round is None and e._attempt is None
+
+
+def test_an_error_while_judging_is_saved_logged_with_the_traceback_and_shown_without_losing_a_heart(tmp_path):
+    from game import profiles as prof
+    store = prof.ProfileStore(tmp_path / "profiles.json")
+    p = store.create(dict(name="سجود", age_group="18-30", reason="learn", sign_level="beginner", dominant_hand="right"))
+    e = engine(tmp_path, mode="continuous", profiles=store)
+    e.profile = store.active()
+    s = next(x for x in e.sentence_world.words if len(x.word_ids) == 3)
+
+    def boom(raw, word):
+        raise ValueError("the model exploded")
+    e._probs = boom
+    att = start_sentence_attempt(e, s.id)
+    t = countdown(e, att)
+    for f in stream([(14, False)] + [x for n in LENS for x in ((n, True), (14, False))]):
+        f["t"] = t / 30.0
+        t += 1
+        e._advance_attempt(att, f["t"], f)
+    e.finish_attempt()
+    e._advance_attempt(att, (t + 60) / 30.0, frame(t + 60, False, False))
+    r = e.last_result
+    assert e.phase == "result" and e._attempt is None and r["invalid"] and "ValueError: the model exploded" in r["error"] and "ما انخسر قلب" in r["message"]
+    assert e.round.hearts == CFG.hearts and e.round.points == 0 and e.round.attempts == 0 and r["saved_as"].endswith("_error.npz")
+    z = np.load(tmp_path / "attempts" / r["saved_as"])
+    assert "the model exploded" in str(z["reason"]) and "Traceback" in str(z["traceback"]) and "pose" in z.files and str(z["status"]) == "error"
+    log = read_log(e)
+    assert "ERROR" in log and "ValueError: the model exploded" in log and "Traceback" in log and "in boom" in log
+    rows = store.read_history(p["id"])
+    assert len(rows) == 1 and rows[0]["status"] == "error" and rows[0]["valid"] is False and "exploded" in rows[0]["reason"] and rows[0]["kind"] == "sentence"
+    st = stats.compute(rows, e.worlds, {}, 0, sentences=e.sentence_world)
+    assert st["summary"]["attempts"] == 0                              # an attempt without a judgement counts nowhere
+    text = stats.csv_text(dict(id=p["id"], age_group="x", reason="x", sign_level="x", dominant_hand="x"), rows, e.worlds, sentences=e.sentence_world)
+    head, line = text.lstrip("﻿").splitlines()[:2]
+    assert head.split(",")[-2:] == ["status", "reason"] and "error" in line
+
+
+def test_a_normal_sentence_attempt_leaves_a_line_in_the_log(tmp_path):
+    e = engine(tmp_path, mode="continuous")
+    s = next(x for x in e.sentence_world.words if len(x.word_ids) == 3)
+    stub_model(e, list(s.word_ids))
+    play(e, s.id)
+    log = read_log(e)
+    assert " OK " in log and s.id in log and "words 3/3" in log and "signs_found=3" in log and "UGREEN Camera 1280x720" in log and "mode=continuous" in log
+
+
+def test_a_sentence_recording_that_is_invalid_or_cancelled_in_the_recording_mode_goes_to_the_recordings_folder(tmp_path):
+    from game import readiness
+    e = engine(tmp_path, mode="word_by_word")
+    e.select_world("sentences")
+    e.start_record(e.sentence_world.words[0].id)
+    e.start_attempt()
+    att = e._attempt
+    e._advance_attempt(att, 0.0, frame(0, False, False))
+    e.ready = readiness.Readiness(False, "too_far", readiness.MESSAGES["too_far"])
+    e._advance_attempt(att, 0.1, frame(3, False, False))
+    e._advance_attempt(att, 1.0, frame(30, False, False))
+    assert list((tmp_path / "records").glob("*_cancelled.npz")) and not (tmp_path / "attempts").exists()
+
+
+def hanging_hands(plan, fps=22.5):
+    """Frames of a player whose RELAXED hands hang only 0.62 shoulder widths below the shoulder line (the old fixed level of 0.7 sees them as raised) and move a little."""
+    out = []
+    for n, kind in plan:
+        for _ in range(n):
+            i = len(out)
+            P = np.zeros((7, 4), np.float32)
+            P[:, 3] = 0.95
+            P[1], P[2] = (0.4, 0.3, 0, 0.95), (0.6, 0.3, 0, 0.95)
+            wy = 0.35 if kind == "sign" else 0.3 + 0.62 * 0.2
+            wx = 0.02 * (i % 2) if kind == "sign" else 0.004 * (i % 2)
+            P[5], P[6] = (0.4, wy, 0, 0.95), (0.6 + wx, wy, 0, 0.95)
+            out.append(dict(pose=P, hands=np.zeros((2, 21, 3), np.float32), score=np.zeros(2, np.float32), found=np.zeros(2, bool), label=np.full(2, -1), pose_found=True,
+                            t=i / fps, sh_ok=True, hand_out=False))
+    return out
+
+
+def run_hanging(e, s):
+    def understood(raw, word):
+        p = np.full(len(e.classes), 0.001)
+        p[e.classes.index(word)] = 0.9
+        return p / p.sum(), dict(orientation="asis")
+    e._probs = understood
+    att = start_sentence_attempt(e, s.id)
+    t = 0
+    for f in hanging_hands([(80, "rest")]):                            # the countdown: 3.5 s with the hands relaxed
+        e._advance_attempt(att, f["t"], f)
+        t += 1
+        if att["stage"] == "recording":
+            break
+    t0 = t
+    plan = [(20, "rest")] + [x for _ in range(3) for x in ((40, "sign"), (30, "rest"))]
+    for f in hanging_hands(plan):
+        f = dict(f, t=(t0 + int(round(f["t"] * 22.5))) / 22.5)
+        e._advance_attempt(att, f["t"], f)
+        t += 1
+    e.finish_attempt()
+    e._advance_attempt(att, (t0 + len(plan) * 3 + 40) / 22.5, frame(0, False, False) | dict(t=(t0 + len(plan) * 3 + 40) / 22.5))
+    return att
+
+
+def test_the_prepared_fix_separates_words_for_hands_that_never_go_below_the_old_level_but_is_off_by_default(tmp_path):
+    # why: the player's relaxed hands hang at ~0.65 shoulder widths: with the fixed level 0.7 they are "raised", the signs are never ended and the words are joined;
+    # the fix takes the level from the player's own relaxed hands (and the times in seconds of the real frame rate)
+    s = next(x for x in engine(tmp_path / "x").sentence_world.words if len(x.word_ids) == 3)
+    base_e = engine(tmp_path / "a", mode="continuous")
+    att = run_hanging(base_e, s)
+    assert att["params"] is None and att["level"] == pytest.approx(0.7)                  # off: the old behaviour, the calibration is refused (0.62 - 0.4 < 0.4) and 0.7 is used
+    assert base_e.last_result["diagnostics"]["signs_found"] < 3 and base_e.last_result["diagnostics"]["segmentation"] == "standard"
+    fixed = engine(tmp_path / "b", mode="continuous", fix={})
+    att = run_hanging(fixed, s)
+    p = att["params"]
+    assert att["level"] == pytest.approx(0.7 * 0.62, abs=0.03) and p.end_frames == 7 and p.still_frames == 21 and p.max_frames == 180 and p.move_thr == 0.015 and p.min_frames == 7
+    d = fixed.last_result["diagnostics"]
+    assert d["signs_found"] == 3 and d["segmentation"] == "personal" and [w["found"] for w in fixed.last_result["sentence"]["words"]] == [True, True, True]
+
+
+def test_the_fix_is_only_for_the_continuous_mode(tmp_path):
+    e = engine(tmp_path, mode="word_by_word", fix={})
+    att = start_sentence_attempt(e)
+    countdown(e, att)
+    assert att["params"] is None                                       # word by word keeps the cutting of a word
+
+
+def test_personal_level_and_times_in_seconds():
+    import sign_logic as sl
+    assert sl.personal_raise_level([[1.0, 1.2]] * 30) == pytest.approx(0.7)                     # a dataset-like relaxed hand gives the old level
+    assert sl.personal_raise_level([[0.69, 0.9]] * 30) == pytest.approx(0.483, abs=0.001)
+    assert sl.personal_raise_level([[0.1, 0.2]] * 30) == 0.3 and sl.personal_raise_level([[3.0, 3.0]] * 30) == 0.9      # kept between the limits
+    assert sl.personal_raise_level([[0.69, 0.9]] * 5) == 0.7 and sl.personal_raise_level([[np.nan, np.nan]] * 30) == 0.7      # too little to decide: the default
+    a, b = sl.params_in_seconds(30.0), sl.params_in_seconds(22.5)
+    assert (a.end_frames, a.still_frames, a.max_frames, a.pre_roll, a.start_frames) == (9, 27, 240, 5, 3) and (b.end_frames, b.still_frames, b.max_frames) == (7, 21, 180)
+    assert sl.params_in_seconds(22.5).move_thr == 0.015 and sl.params_in_seconds(1.0).max_frames >= 30

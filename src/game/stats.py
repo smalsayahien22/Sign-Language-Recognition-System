@@ -92,13 +92,14 @@ def compute(rows, worlds, best_stars=None, total_points=0, sentences=None):
 
 CSV_COLUMNS = ["participant_id", "age_group", "reason", "sign_level", "dominant_hand", "time", "mode", "world", "word_id", "word_ar", "word_en",
                "valid", "correct", "stars", "points", "target_prob", "target_rank", "predicted_id", "recording",
-               "kind", "words_correct", "words_total", "signs_found", "per_word"]
+               "kind", "words_correct", "words_total", "signs_found", "per_word", "status", "reason"]
 
 
 def csv_text(profile, rows, worlds, sentences=None):
     """The attempts of one player as CSV text, for the user tests. The NAME is not in it (participant_id instead). UTF-8 with a BOM so that
     Excel shows the Arabic words right. A sentence is a row with kind "sentence": word_id = the sentence id, word_ar = its text, words_correct / words_total
-    = the words of the sentence that were right, signs_found = how many signs were found in the recording, per_word = "id:1|id:0" (1 = right)."""
+    = the words of the sentence that were right, signs_found = how many signs were found in the recording, per_word = "id:1|id:0" (1 = right). status / reason: an
+    attempt that ended without a judgement (cancelled, abandoned, error) and why (it is not valid, so it counts nowhere)."""
     word = {w.id: w for wd in worlds for w in wd.words}
     if sentences is not None:
         word.update({x.id: x for x in sentences.words})
@@ -112,5 +113,5 @@ def csv_text(profile, rows, worlds, sentences=None):
                      int(bool(r.get("valid", True))), int(bool(r.get("success"))), r.get("stars", 0), r.get("points", 0),
                      r.get("target_prob", ""), r.get("target_rank", ""), r.get("predicted", ""), r.get("saved_as") or "",
                      r.get("kind", "word"), r.get("words_correct", ""), r.get("words_total", ""), r.get("segments", ""),
-                     "|".join(f"{x['id']}:{int(bool(x.get('ok')))}" for x in r.get("per_word") or [])])
+                     "|".join(f"{x['id']}:{int(bool(x.get('ok')))}" for x in r.get("per_word") or []), r.get("status", ""), r.get("reason", "")])
     return "﻿" + out.getvalue()

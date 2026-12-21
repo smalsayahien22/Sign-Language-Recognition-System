@@ -388,3 +388,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .free-buttons .mid-cta { flex: 1 1 110px; padding: 0 var(--sp-3); }
 .sent-stats p { margin: 0 0 var(--sp-2); font-size: 18px; }
 @media (max-width: 720px) { .free-main { padding-inline: var(--sp-4); } .sw { font-size: 20px; } }
+
+/* the camera that is used (shown while a sentence is recorded, to be sure the calibrated camera is the one in use) and "the next word" between two words */
+.cam-name { font-size: 15px; font-weight: 600; color: var(--text-2); }
+.cd-next { position: absolute; top: 14%; left: 50%; transform: translateX(-50%); width: max-content; max-width: 92%; padding: 6px var(--sp-4); border-radius: var(--radius-btn); background: var(--cam-scrim); color: var(--on-cam); font-size: 26px; font-weight: 700; text-align: center; }
+.cd-next b { font-weight: 800; }

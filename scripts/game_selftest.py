@@ -81,6 +81,10 @@ async def play_sentences(port):
             raise TimeoutError("no matching message")
         ready = lambda m: m["type"] == "tick" and m["state"]["ready"]["ok"]
         await until(ready, 30)
+        m = await until(lambda m: m["type"] == "tick", 10)
+        out["default_mode"] = m["state"]["sentence_mode"]                           # word by word is the default
+        await ws.send(json.dumps({"cmd": "set_sentence_mode", "mode": "continuous"}))     # the long flow below checks the continuous cutting (a setting)
+        await until(lambda m: m["type"] == "tick" and m["state"]["sentence_mode"] == "continuous", 10)
         await ws.send(json.dumps({"cmd": "select_world", "world": "sentences"}))
         m = await until(lambda m: m["type"] == "tick" and m["state"]["round"], 10)
         r0 = m["state"]["round"]
@@ -104,6 +108,18 @@ async def play_sentences(port):
         out["record"] = (await until(lambda m: m["type"] == "result", 40))["result"]
         await ws.send(json.dumps({"cmd": "abandon"}))
         await until(lambda m: m["type"] == "tick" and not m["state"]["round"], 10)
+        await ws.send(json.dumps({"cmd": "set_sentence_mode", "mode": "word_by_word"}))          # word by word: the pause with "the next word", then leaving is saved with its reason
+        await ws.send(json.dumps({"cmd": "select_world", "world": "sentences"}))
+        await until(lambda m: m["type"] == "tick" and m["state"]["round"] and m["state"]["sentence_mode"] == "word_by_word", 10)
+        await ws.send(json.dumps({"cmd": "start_attempt"}))
+        m = await until(lambda m: m["type"] == "tick" and m["state"]["phase"] == "recording" and m["state"]["sentence_live"], 20)
+        out["wbw_live"], out["wbw_seconds"] = m["state"]["sentence_live"], m["state"]["attempt_seconds"]
+        await asyncio.sleep(2.0)
+        await ws.send(json.dumps({"cmd": "finish_attempt"}))                                   # "خلصت الكلمة": the window of word 1 ends, the pause starts
+        m = await until(lambda m: m["type"] == "tick" and m["state"]["sentence_live"] and m["state"]["sentence_live"]["gap"], 10)
+        out["gap"] = m["state"]["sentence_live"]
+        await ws.send(json.dumps({"cmd": "abandon"}))
+        await until(lambda m: m["type"] == "tick" and not m["state"]["round"], 10)
         await ws.send(json.dumps({"cmd": "free_start"}))                              # free translation: 3 s countdown, then the signs are found continuously
         m = await until(lambda m: m["type"] == "tick" and m["state"]["free"] and m["state"]["free"]["stage"] == "running", 20)
         await asyncio.sleep(6.0)
@@ -125,7 +141,7 @@ def main():
     video = None if a.camera else sorted((config.karsl_dir() / "02" / "test" / first).glob("*.mp4"))[0]
     tmp = Path(tempfile.mkdtemp())
     from game import profiles as prof
-    eng = server.Engine(a.checkpoint, cfg, video=str(video) if video else None, attempts_dir=tmp / "game_attempts", recordings_dir=tmp / "sentence_recordings",
+    eng = server.Engine(a.checkpoint, cfg, video=str(video) if video else None, attempts_dir=tmp / "game_attempts", recordings_dir=tmp / "sentence_recordings", log_path=tmp / "sentence_log.txt", settings_path=tmp / "settings.json",
                         profiles=prof.ProfileStore(tmp / "game_data" / "profiles.json"))
     import uvicorn
     srv = uvicorn.Server(uvicorn.Config(server.create_app(eng), host="127.0.0.1", port=a.port, log_level="warning"))
@@ -186,6 +202,12 @@ def main():
         print("sentence:", so["round"], "| live while recording:", so["live"], "| window", so["seconds"], "s")
         print("sentence result:", {x: res[x] for x in ("success", "stars", "points")}, "| words", [(w["ar"], w["ok"], w["found"], (w["predicted"] or {}).get("ar")) for w in d["words"]],
               "| signs found", d["n_segments"], "| passed", d["passed"], "all ok", d["all_ok"])
+        print("word by word:", {"default": so["default_mode"], "live": so["wbw_live"], "window": so["wbw_seconds"], "pause": so["gap"]})
+        left = sorted((tmp / "game_attempts").glob("*_abandoned.npz"))
+        log = (tmp / "sentence_log.txt").read_text(encoding="utf-8") if (tmp / "sentence_log.txt").exists() else ""
+        print("abandoned attempt saved:", [f.name for f in left], "| log:", log.strip().splitlines()[-2:])
+        assert so["default_mode"] == "word_by_word" and so["wbw_live"]["mode"] == "word_by_word" and so["wbw_seconds"] == cfg.sentences["word_window_seconds"]
+        assert so["gap"]["gap"] and so["gap"]["current"] == 2 and 0 < so["gap"]["gap_left"] <= cfg.sentences["word_gap_seconds"] and len(left) == 1 and "ABANDONED" in log and "UGREEN" not in "x"
         files = sorted((tmp / "sentence_recordings").glob("*.npz"))
         z = np.load(files[0]) if files else None
         print("recording for the measurement:", [f.name for f in files], "| expected", None if z is None else str(z["expected"]), "| signs", None if z is None else z["signs"].tolist(),

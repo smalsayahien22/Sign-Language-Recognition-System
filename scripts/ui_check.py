@@ -214,8 +214,8 @@ const sample = { success: true, stars: 3, points: 30, challenge: false, top3: [{
 const prac = (o = {}) => base({ round: rnd({ practice: true, hearts: 7, points: 0, progress: [0, 1], stars: {}, word: { id: '__PRAC_ID__', ar: '__PRAC_AR__', en: '__PRAC_EN__', challenge: false } }), ...o });
 const sround = (o = {}) => ({ world: 'sentences', kind: 'sentences', record: false, practice: false, status: 'playing', hearts: 6, max_hearts: 7, points: 60, progress: [3, 15], attempts: 5, stars: {},
   word: { id: '__S_ID__', ar: '__S_TEXT__', en: '__S_EN__', challenge: false }, sentence: { id: '__S_ID__', text: '__S_TEXT__', words: __S_PARTS__ }, ...o });
-const sbase = (o = {}) => base({ round: sround({}), attempt_seconds: 15, sentence_live: null, ...o });
-const live = (o = {}) => ({ mode: 'continuous', n: 3, found: 0, current: 1, recording: false, gap: false, stage: 'recording', can_finish: true, ...o });
+const sbase = (o = {}) => base({ round: sround({}), attempt_seconds: 15, sentence_live: null, sentence_mode: 'continuous', ...o });
+const live = (o = {}) => ({ mode: 'continuous', n: 3, found: 0, current: 1, recording: false, gap: false, gap_left: 0, stage: 'recording', can_finish: true, ...o });
 const sdet = (oks, o = {}) => { const W = __S_PARTS__; return { n: 3, n_ok: oks.filter(Boolean).length, need: 2, passed: oks.filter(Boolean).length >= 2, all_ok: oks.every(Boolean), bonus: oks.every(Boolean) ? 30 : 0, n_segments: 3, mode: 'continuous', signs: [],
   words: W.map((w, i) => ({ id: w.id, ar: w.ar, en: w.en, ok: oks[i], stars: oks[i] ? 3 : 0, points: oks[i] ? 30 : 0, found: true, prob: oks[i] ? .9 : .02, rank: oks[i] ? 1 : 0,
     predicted: oks[i] ? { id: w.id, ar: w.ar } : { id: '0160', ar: 'يأكل' }, segment: [i * 40, i * 40 + 30], top3: [] })), ...o }; };
@@ -450,7 +450,7 @@ setTimeout(() => {
         // --- free translation
         const F = {};
         tick(fstate({})); $('go-free').click(); await wait(40);
-        F.idle = { visible: vis('screen-free'), start: txt('free-start'), startOff: $('free-start').disabled, undoOff: $('free-undo').disabled, clearOff: $('free-clear').disabled, speakOff: $('free-speak').disabled, msg: txt('free-pos-msg'),
+        F.idle = { cam: txt('free-cam-name'), visible: vis('screen-free'), start: txt('free-start'), startOff: $('free-start').disabled, undoOff: $('free-undo').disabled, clearOff: $('free-clear').disabled, speakOff: $('free-speak').disabled, msg: txt('free-pos-msg'),
                    box: $('free-box').className, empty: txt('free-text'), sil: $('free-silhouette').innerHTML.length > 50, recHidden: !vis('free-rec'), voice: txt('free-voice') };
         tick(fstate({}, { ready: { ok: false, message: 'قرّب شوي' } })); F.red = { startOff: $('free-start').disabled, box: $('free-box').className, msg: txt('free-pos-msg') };
         $('free-start').click();
@@ -476,6 +476,26 @@ setTimeout(() => {
         F.voice = speak('أب يفتح', ['0195', '0169']); F.said = said; F.voiceText = txt('free-voice');
         tick(fstate({ words: W, text: 'أب يفتح' })); F.speakOn = !$('free-speak').disabled; $('free-speak').click();
         F.back = (() => { $('free-back').click(); return { home: vis('screen-home') }; })();
+        // --- word by word (the default): the next word between two words, the settings switch, the camera that is used, an error shown to the player
+        const wsb = (o = {}) => sbase({ sentence_mode: 'word_by_word', attempt_seconds: 5, ...o });
+        tick(wsb({})); await wait(30);
+        S.wbw = { start: txt('start'), rule: txt('sent-rule'), cam: txt('sent-cam'), camShown: vis('sent-cam') };
+        tick(wsb({ phase: 'recording', time_left: 4, sentence_live: live({ mode: 'word_by_word', found: 0, current: 1, recording: true }) })); await wait(20);
+        S.wbwWin = { start: txt('start'), startOff: $('start').disabled, liveText: txt('sent-live') };
+        tick(wsb({ phase: 'recording', time_left: 5, sentence_live: live({ mode: 'word_by_word', found: 1, current: 2, gap: true, gap_left: 1.4, can_finish: false }) })); await wait(20);
+        S.wbwGap = { overlay: vis('overlay'), text: txt('overlay'), next: txt('overlay').includes('الكلمة الجاية: ' + JSON.parse('__S_PARTS__')[1].ar), number: $('overlay').querySelector('.cd').textContent, liveText: txt('sent-live'),
+                     ref: txt('ref-word'), start: txt('start'), startOff: $('start').disabled, chips: [...$('sent-words').children].map((b) => b.className.replace('sw', '').trim()) };
+        tick(wsb({ phase: 'recording', time_left: 5, sentence_live: live({ mode: 'word_by_word', found: 1, current: 2, recording: true }) })); await wait(20);
+        S.wbwGo = { overlay: txt('overlay'), start: txt('start'), startOff: $('start').disabled };
+        tick(base({ round: null, sentence_mode: 'word_by_word' })); S.setWbw = [$('sm-word').classList.contains('on'), $('sm-cont').classList.contains('on')];
+        tick(base({ round: null, sentence_mode: 'continuous' })); S.setCont = [$('sm-word').classList.contains('on'), $('sm-cont').classList.contains('on')];
+        $('sm-word').click(); $('sm-cont').click(); S.cmdMode = sentCmds().filter((m) => m.cmd === 'set_sentence_mode').slice(-2);
+        const lvl = worlds.find((w) => w.kind === 'sentences'); lvl.mode = 'word_by_word'; selWorld = lvl.id; view = 'levels'; show('levels'); drawLevels();
+        S.levelsRule = $('sent-tools').querySelector('.sent-rule').textContent; lvl.mode = 'continuous'; drawLevels(); S.levelsRuleC = $('sent-tools').querySelector('.sent-rule').textContent; selWorld = worlds[0].id; drawLevels();
+        tick(sbase({ phase: 'result' }));
+        showResult({ invalid: true, error: 'ValueError: x', message: 'صار خطأ بتقييم الجملة: ما انخسر قلب. حاول مرة ثانية.', success: false, stars: 0, points: 0, top3: [], diagnostics: sample.diagnostics, round: sround({}) });
+        S.errorBanner = { text: txt('banner'), cls: $('banner').className };
+        tick(base({ round: null })); S.camHidden = !vis('sent-cam');
         out.sentences = S; out.free = F;
         out.profiles = P;
         document.body.insertAdjacentHTML('beforeend', '<pre id="out">' + JSON.stringify(out) + '</pre>');
@@ -508,6 +528,8 @@ SCREENS = {
     "play_recording": "tick(base({ phase: 'recording', time_left: 3.0 }));",
     "levels_sentences": "tick(base({ round: null })); $('go-levels').click(); setTimeout(() => { selWorld = 'sentences'; drawLevels(); }, 300);",
     "sentence_play": "tick(sbase({})); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(8); drawRefButtons(); }, 500);",
+    "sentence_next_word": "tick(sbase({ sentence_mode: 'word_by_word', attempt_seconds: 5, phase: 'recording', time_left: 5, sentence_live: live({ mode: 'word_by_word', found: 1, current: 2, gap: true, gap_left: 1.4, can_finish: false }) })); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(8); drawRefButtons(); }, 500);",
+    "sentence_word_window": "tick(sbase({ sentence_mode: 'word_by_word', attempt_seconds: 5, phase: 'recording', time_left: 3.2, sentence_live: live({ mode: 'word_by_word', found: 1, current: 2, recording: true }) })); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(8); drawRefButtons(); }, 500);",
     "sentence_recording": "tick(sbase({ phase: 'recording', time_left: 9, sentence_live: live({ found: 1, current: 2, recording: true }) })); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(8); drawRefButtons(); }, 500);",
     "sentence_result": "tick(sbase({ phase: 'result' })); showResult(sres([true, false, true])); tick(sbase({ phase: 'result' })); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(8); drawRefButtons(); }, 500);",
     "sentence_record_mode": "const rr = sround({ practice: true, record: true, hearts: 7, points: 0, progress: [0, 1] }); tick(sbase({ round: rr })); showResult(sres([true, true, true], { practice: true, record: true, points: 0, round: rr })); tick(sbase({ round: rr, phase: 'result' })); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(8); drawRefButtons(); }, 500);",
@@ -688,6 +710,15 @@ def main():
         "end of the sentences world: its own wording and the 15 sentences": S["end"]["visible"] and S["end"]["h"] == "جملك بهالعالم" and S["end"]["label"] == "جمل صح" and S["end"]["listed"] == len(SW.words) and S["end"]["words"] == f"{len(SW.words)}/{len(SW.words)}"
                       and "جمل" in S["end"]["world"] and f"{len(SW.words)} من {len(SW.words)} جملة" in S["end"]["pts"],
         "progress: the sentences card (attempts, passed, words inside the sentences) and the sentence rows": "الكلمات جوّا الجمل" in p["progress"]["sentBody"] and f'{int(SN["word_accuracy"] * 100 + .5)}%' in p["progress"]["sentBody"] and f'نجحت {SN["passed"]}' in p["progress"]["sentBody"],
+
+        "word by word (default): the start label, the rule, the camera that is used is shown with its calibration": S["wbw"]["start"] == "ابدأ (5 ثوانٍ لكل كلمة)" and "الكلمة الجاية" in S["wbw"]["rule"] and S["wbw"]["camShown"]
+                      and S["wbw"]["cam"] == "الكاميرا: UGREEN Camera (1280x720) – معايَرة" and S["camHidden"] and F["idle"]["cam"] == "الكاميرا: UGREEN Camera (1280x720) – معايَرة",
+        "word by word: a window per word with خلصت الكلمة; between two words 'the next word' with a short count and its reference": S["wbwWin"]["start"] == "خلصت الكلمة" and not S["wbwWin"]["startOff"] and "كلمة 1/3" in S["wbwWin"]["liveText"]
+                      and S["wbwGap"]["overlay"] and S["wbwGap"]["next"] and S["wbwGap"]["number"] == "2" and S["wbwGap"]["liveText"] == "جاهز للكلمة 2/3" and S["wbwGap"]["ref"] == wd[1] and S["wbwGap"]["startOff"] and S["wbwGap"]["start"] == "استنّى الكلمة الجاية"
+                      and S["wbwGap"]["chips"] == ["done", "cur", ""] and S["wbwGo"]["overlay"] == "ابدأ!" and S["wbwGo"]["start"] == "خلصت الكلمة" and not S["wbwGo"]["startOff"],
+        "sentence mode in the settings: both choices, the one in use is marked, they send the command; the map rule follows the mode": S["setWbw"] == [True, False] and S["setCont"] == [False, True]
+                      and S["cmdMode"] == [dict(cmd="set_sentence_mode", mode="word_by_word"), dict(cmd="set_sentence_mode", mode="continuous")] and "الكلمة الجاية" in S["levelsRule"] and "نزّل إيديك" in S["levelsRuleC"],
+        "an error while judging a sentence is shown as a warning with the reason, not as a lost heart": "صار خطأ بتقييم الجملة" in S["errorBanner"]["text"] and "warn" in S["errorBanner"]["cls"] and "كراك" not in S["errorBanner"]["text"],
         "free translation page (idle): green frame, start enabled, nothing to undo / clear / speak, the voice line": F["idle"]["visible"] and F["idle"]["start"] == "ابدأ" and not F["idle"]["startOff"] and F["idle"]["undoOff"] and F["idle"]["clearOff"] and F["idle"]["speakOff"]
                       and F["idle"]["msg"] == "تمام، ابقَ هيك" and "ok" in F["idle"]["box"] and "ابدأ" in F["idle"]["empty"] and F["idle"]["sil"] and F["idle"]["recHidden"] and ("صوت" in F["idle"]["voice"]),
         "free translation: a red frame blocks start; the countdown shows the number and the button turns to وقّف": F["red"]["startOff"] and "bad" in F["red"]["box"] and F["red"]["msg"] == "قرّب شوي" and F["count"]["shown"] and F["count"]["overlay"] == "3"

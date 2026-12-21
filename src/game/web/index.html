@@ -35,6 +35,14 @@
       <span class="set-note">للعرض بس: ما بيغيّر الصورة اللي بتدخل المودل.</span>
     </div>
     <div class="set-row">
+      <span class="set-label">طريقة تسجيل الجمل</span>
+      <div class="seg">
+        <button id="sm-word" class="btn3d seg-btn">كلمة كلمة</button>
+        <button id="sm-cont" class="btn3d seg-btn">مستمر</button>
+      </div>
+      <span class="set-note">"كلمة كلمة" (الافتراضي): نافذة لكل كلمة والمرجع بينتقل للكلمة الجاية. "مستمر": تسجيل واحد لكل الجملة، ولازم تنزّل إيديك بين الكلمات.</span>
+    </div>
+    <div class="set-row">
       <span class="set-label">معايرة الكاميرا</span>
       <span id="cal-status" class="set-status"></span>
       <button id="recal" class="btn3d btn-secondary small-btn">أعد المعايرة</button>
@@ -200,6 +208,7 @@
           <div id="confetti" class="confetti" aria-hidden="true"></div>
           <div id="banner" class="banner" hidden></div>
         </div>
+        <div id="sent-cam" class="cam-name" hidden></div>
         <div id="notice" class="notice" hidden></div>
         <div id="sent-result" class="sent-result" hidden></div>
         <div class="action-row">
@@ -266,6 +275,7 @@
         <div id="free-overlay" class="overlay" hidden></div>
         <div id="free-rec" class="rec" hidden><span class="dot"></span> عم بسجّل إشارة</div>
       </div>
+      <div id="free-cam-name" class="cam-name"></div>
       <p class="sent-rule">اضغط "ابدأ"، وأشّر كلمة كلمة، ونزّل إيديك لحظة بين كل كلمة والثانية. الكلمة بتنكتب لما الموديل يكون متأكد 50% أو أكثر.</p>
     </section>
     <section class="free-side">

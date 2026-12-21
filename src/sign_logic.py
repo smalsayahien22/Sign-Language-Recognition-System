@@ -9,6 +9,7 @@
 
 Coordinates: image y grows downwards, so a RAISED hand has a SMALL "drop" (wrist y minus shoulder-line y, divided by the shoulder width).
 """
+import math
 from collections import deque
 from dataclasses import dataclass
 
@@ -207,6 +208,29 @@ class AutoSegmenter:
         seg = self._seg[:keep]
         self.reset()
         return seg if len(seg) >= p.min_frames else None
+
+
+def personal_raise_level(drops, scale=0.7, lo=0.3, hi=0.9, default=0.7, min_frames=20):
+    """The level of 'raised' from the player's own relaxed hands (instead of the fixed 0.7): `scale` x the median height of the higher hand while the hands are relaxed
+    (drops = the (2,) drop of every frame of the countdown), kept between lo and hi. A relaxed hand of the dataset signers is ~1.0 below the shoulder line -> 0.7 (the old
+    level); a player whose relaxed hands hang at 0.69 gets 0.48, so lowering the hands between two words is seen. Too few frames / hands not seen -> default."""
+    vals = []
+    for d in drops:
+        d = np.asarray(d, np.float32)
+        if np.isfinite(d).any():
+            vals.append(float(np.nanmin(d)))
+    if len(vals) < min_frames:
+        return default
+    return float(min(hi, max(lo, scale * float(np.median(vals)))))
+
+
+def params_in_seconds(fps, raise_level=0.7, move_thr=0.015, start_s=0.1, end_s=0.3, still_s=0.9, min_s=0.3, pre_s=0.15, max_s=8.0):
+    """AutoParams whose times are given in SECONDS and converted with the real frame rate of the camera (a camera of 22 fps made every limit in frames 1.35x longer in time).
+    move_thr is already per 1/30 s (motion_signal), so it does not depend on the frame rate."""
+    fps = max(5.0, float(fps))
+    fr = lambda sec, lowest: max(lowest, int(math.ceil(sec * fps - 1e-9)))
+    return AutoParams(raise_level=raise_level, move_thr=move_thr, start_frames=fr(start_s, 2), end_frames=fr(end_s, 2), still_frames=fr(still_s, 3), min_frames=fr(min_s, 4),
+                      max_frames=fr(max_s, 30), pre_roll=fr(pre_s, 1))
 
 
 class ManualSegmenter:

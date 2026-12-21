@@ -96,6 +96,7 @@ function drawLevels() {
   $("world-banner").innerHTML = `<div><span class="small-t">العالم ${worldNumber(w)}${w.unlocked ? "" : " – مقفول"}</span><span class="big-t">${w.name_ar}</span></div>
     <div class="wstats"><div><b>${d}/${n}</b>${isS ? "جمل" : "كلمات"}</div><div><b>${st}/${3 * n}</b>نجوم</div></div>`;
   $("sent-tools").hidden = !isS;
+  if (isS) $("sent-tools").querySelector(".sent-rule").textContent = w.mode === "continuous" ? 'نزّل إيديك لحظة بين كل كلمة والثانية، وبعد ما تخلّص الجملة اضغط "خلصت".' : 'كل كلمة بنافذة (5 ثواني): استنّى "ابدأ!"، وبين الكلمات بتشوف "الكلمة الجاية".';
   $("rec-mode").classList.toggle("on", recMode); $("rec-mode").setAttribute("aria-pressed", recMode ? "true" : "false");
   const path = $("path");
   path.innerHTML = "";
@@ -219,6 +220,7 @@ function render(s) {
   drawSettings(s);
   const r = s.round;
   if (!r) {
+    $("sent-cam").hidden = true;
     clearTimeout(endTimer); endTimer = null; endShown = false; prev.word = null; prev.hearts = null; prev.roundKey = null;
     if (view === "play" || view === "result") {
       view = backTo;
@@ -253,6 +255,7 @@ function render(s) {
   }
   const running = ["countdown", "recording", "evaluating"].includes(s.phase);
   drawSentence(s, r);
+  $("sent-cam").hidden = !isSent; if (isSent) $("sent-cam").textContent = camLine(s);
 
   // the position box: red/green frame + Arabic message
   const box = $("cam-box");
@@ -269,16 +272,27 @@ function render(s) {
   st.hidden = r.status !== "playing";
   const passed = !r.practice && s.phase === "result" && lastRes && lastRes.success;
   st.classList.toggle("next", !!passed);
-  st.textContent = finishing ? "خلصت" : passed ? (isSent ? "الجملة التالية" : "الكلمة التالية")
+  st.textContent = isSent && s.phase === "recording" && lv && lv.gap ? "استنّى الكلمة الجاية" : finishing ? (lv.mode === "word_by_word" ? "خلصت الكلمة" : "خلصت") : passed ? (isSent ? "الجملة التالية" : "الكلمة التالية")
     : s.phase === "result" ? (r.record ? "سجّل مرة ثانية" : r.practice ? "جرّب مرة ثانية" : "حاول مرة ثانية")
-    : isSent ? (r.record ? "ابدأ التسجيل" : `ابدأ (لحد ${count(s.attempt_seconds, "second")})`) : `ابدأ (${count(s.attempt_seconds, "second")})`;
+    : isSent ? (r.record ? "ابدأ التسجيل" : s.sentence_mode === "continuous" ? `ابدأ (لحد ${count(s.attempt_seconds, "second")})` : `ابدأ (${count(s.attempt_seconds, "second")} لكل كلمة)`) : `ابدأ (${count(s.attempt_seconds, "second")})`;
   $("notice").hidden = !s.notice; $("notice").textContent = s.notice || "";
   if (running) $("banner").hidden = true;
   $("judge").hidden = s.phase !== "evaluating";
 
   // countdown 3-2-1 (beating circle), start / end signals, recording indicator
   const ov = $("overlay");
-  if (s.phase === "countdown") {
+  const gapNow = isSent && s.phase === "recording" && !!lv && lv.gap;                                    // word by word: the pause before the next word
+  if (gapNow) {
+    const n = Math.max(1, Math.ceil(lv.gap_left || 1)), nextW = r.sentence.words[Math.min(lv.current, r.sentence.words.length) - 1];
+    ov.hidden = false; ov.dataset.k = "gap";
+    if (prev.gapKey !== `${lv.current}:${n}`) { ov.innerHTML = `<span class="cd-next">الكلمة الجاية: <b>${esc(nextW ? nextW.ar : "")}</b></span><span class="cd">${n}</span>`; play("tick"); prev.gapKey = `${lv.current}:${n}`; }
+    prev.inGap = true;
+  } else if (isSent && s.phase === "recording" && prev.inGap) {
+    prev.inGap = false; prev.gapKey = null;
+    ov.hidden = false; ov.innerHTML = '<span class="cd go">ابدأ!</span>'; ov.dataset.k = "go"; play("start");
+    setTimeout(() => { if (ov.dataset.k === "go") ov.hidden = true; }, 900);
+  } else if (s.phase === "countdown") {
+    prev.inGap = false; prev.gapKey = null;
     const n = Math.max(1, Math.ceil(s.time_left));
     ov.hidden = false;
     if (prev.count !== n) { ov.innerHTML = `<span class="cd">${n}</span>`; play("tick"); prev.count = n; }
@@ -296,11 +310,14 @@ function render(s) {
 }
 
 // ------------------------------------------------------------------ preview mode, camera calibration, settings
+const camLine = (s) => `الكاميرا: ${s.camera_name || "؟"}${s.camera ? " (" + s.camera + ")" : ""} – ${s.camera_profile && s.camera_profile.known ? (s.camera_profile.calibrated ? "معايَرة" : "المعايرة متخطّاة") : "غير معايَرة"}`;
 const rawCameraText = (p) => (!p || p.raw_mirrored === null || p.raw_mirrored === undefined ? "غير معايَرة" : p.raw_mirrored ? "معكوسة" : "طبيعية");
 function drawSettings(s) {
   const mirror = s.preview !== "normal";
   $("preview-toggle").textContent = "العرض: " + (mirror ? "مرآة" : "عادي");
   $("pv-mirror").classList.toggle("on", mirror); $("pv-normal").classList.toggle("on", !mirror);
+  const wbw = s.sentence_mode !== "continuous";
+  $("sm-word").classList.toggle("on", wbw); $("sm-cont").classList.toggle("on", !wbw);
   const p = s.camera_profile || {};
   $("cal-status").textContent = `الكاميرا الخام: ${rawCameraText(p)}` + (p.input_flipped ? " – بنعكسها قبل المودل" : "");
   if (prev.refFlip !== undefined && prev.refFlip !== s.ref_flip && ref.word) loadReference(ref.word);    // the reference follows the preview
@@ -341,6 +358,8 @@ function drawCameras(s) {
 }
 $("cam-refresh").onclick = () => send({ cmd: "refresh_cameras" });
 $("preview-toggle").onclick = () => send({ cmd: "set_preview", mode: lastState && lastState.preview === "normal" ? "mirror" : "normal" });
+$("sm-word").onclick = () => send({ cmd: "set_sentence_mode", mode: "word_by_word" });
+$("sm-cont").onclick = () => send({ cmd: "set_sentence_mode", mode: "continuous" });
 $("pv-mirror").onclick = () => send({ cmd: "set_preview", mode: "mirror" });
 $("pv-normal").onclick = () => send({ cmd: "set_preview", mode: "normal" });
 $("gear").onclick = () => { $("settings").hidden = false; };
@@ -752,6 +771,8 @@ let sentRef = 0, sentRefFor = null;                                 // which wor
 function drawSentence(s, r) {
   const on = r.kind === "sentences" && !!r.sentence;
   $("sent-words").hidden = !on; $("sent-rule").hidden = !on;
+  if (on) $("sent-rule").textContent = s.sentence_mode === "continuous" ? 'نزّل إيديك لحظة بين كل كلمة والثانية. بعد ما تخلّص كل الكلمات اضغط "خلصت".'
+    : 'أشّر كل كلمة لما يظهر "ابدأ!"، وبين الكلمات استنّى "الكلمة الجاية". "خلصت" بتنهي نافذة الكلمة بدري.';
   if (!on) { $("sent-live").hidden = true; $("sent-result").hidden = true; prev.sentRefId = null; return; }
   const sid = r.sentence.id, words = r.sentence.words, live = s.sentence_live, running = ["countdown", "recording", "evaluating"].includes(s.phase);
   if (sentRefFor !== sid) { sentRefFor = sid; sentRef = 0; }
@@ -823,6 +844,7 @@ function drawFree(s) {
   const f = s.free || { words: [], pending: null, active: false, stage: "off", time_left: 0, recording: false, text: "" };
   const box = $("free-box");
   box.classList.toggle("ok", s.ready.ok); box.classList.toggle("bad", !s.ready.ok); box.classList.toggle("recording", f.active && f.stage === "running");
+  $("free-cam-name").textContent = camLine(s);
   const pm = $("free-pos-msg");
   pm.textContent = f.active ? (f.stage === "countdown" ? "نزّل إيديك واستنّى…" : "") : (s.notice || s.ready.message);
   pm.className = "pos-msg" + (s.ready.ok ? " ok" : "");

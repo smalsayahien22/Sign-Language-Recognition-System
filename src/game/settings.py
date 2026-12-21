@@ -1,6 +1,7 @@
 """Local settings of the game (game_data/settings.json, not in git): the preview mode and the calibration of every camera.
 
     {"preview": "mirror" | "normal",
+     "sentence_mode": "word_by_word" | "continuous" | null,   how the sentences world records (null = the default of game_config.json)
      "camera_name": "UGREEN Camera",                       the camera the player chose, BY NAME (the index changes when it is unplugged)
      "cameras": {"<camera key>": {"raw_mirrored": true|false|null, "flip_input": bool, "skipped": bool, "dataset_view": "...", "at": "2026-..."}}}
 
@@ -16,6 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_SETTINGS = ROOT / "game_data" / "settings.json"
 PREVIEW_MODES = ("mirror", "normal")
+SENTENCE_MODES = ("word_by_word", "continuous")
 
 
 def camera_key(name, size):
@@ -26,12 +28,14 @@ def camera_key(name, size):
 class SettingsStore:
     def __init__(self, path=None):
         self.path = Path(path or DEFAULT_SETTINGS)
-        self.data = dict(preview="mirror", camera_name=None, cameras={})
+        self.data = dict(preview="mirror", camera_name=None, cameras={}, sentence_mode=None)
         if self.path.exists():
             try:
                 d = json.loads(self.path.read_text(encoding="utf-8"))
                 if d.get("preview") in PREVIEW_MODES:
                     self.data["preview"] = d["preview"]
+                if d.get("sentence_mode") in SENTENCE_MODES:
+                    self.data["sentence_mode"] = d["sentence_mode"]
                 if isinstance(d.get("camera_name"), str) and d["camera_name"]:
                     self.data["camera_name"] = d["camera_name"]
                 if isinstance(d.get("cameras"), dict):
@@ -47,6 +51,16 @@ class SettingsStore:
         if mode not in PREVIEW_MODES:
             raise ValueError(f"preview must be one of {PREVIEW_MODES}")
         self.data["preview"] = mode
+        self.save()
+
+    @property
+    def sentence_mode(self):
+        return self.data.get("sentence_mode")
+
+    def set_sentence_mode(self, mode):
+        if mode not in SENTENCE_MODES:
+            raise ValueError(f"sentence mode must be one of {SENTENCE_MODES}")
+        self.data["sentence_mode"] = mode
         self.save()
 
     @property
