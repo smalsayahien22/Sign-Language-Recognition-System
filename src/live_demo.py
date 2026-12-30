@@ -139,6 +139,9 @@ def open_camera(index=0, size=(1280, 720), tries=10, backend=0):
             got = attempt(w, h)
             if got == (w, h):
                 break
+    if got is None:                              # "opened" but no picture at all: another program (Zoom, Teams, the browser) holds the camera
+        cap.release()
+        return None, None
     info = dict(requested=tuple(size), actual=got, fourcc=_fourcc(cap), driver_fps=cap.get(cv2.CAP_PROP_FPS))
     return cap, info
 

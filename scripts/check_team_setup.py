@@ -55,11 +55,13 @@ def main():
             print("cameras found: " + (", ".join(f"[{c.index}] {c.name}" + (" (built in)" if c.builtin else " (external)" if c.builtin is False else "") for c in found) or "none listed"))
             sel, reason, _ = cams.pick_camera(found) if found else (cams.CameraInfo(0, "camera 0"), "first", None)
             cap, info = ld.open_camera(sel.index, (1280, 720), tries=2, backend=sel.backend)
-            if cap is not None:
+            if cap is not None and cap.isOpened() and info.get("actual"):
                 good = cap.read()[0]
                 cap.release()
                 report(f"the game would use: {sel.name} ({reason})", good, f"{info['actual'][0]}x{info['actual'][1]}")
             else:
+                if cap is not None:
+                    cap.release()                                        # busy camera: the object exists but is not opened
                 report(f"camera {sel.name} opens", False, "close other programs that use the camera (Zoom, Teams...), or choose another with  run_game.bat --camera <name>")
         except Exception as e:
             report("camera", False, f"{type(e).__name__}: {e}")

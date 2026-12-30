@@ -2,7 +2,11 @@
 
 الخطوات لجهاز ويندوز جديد (10 أو 11). الوقت الكلي حوالي 30 دقيقة، أغلبه تنزيل المكتبات. بتحتاج:
 - كاميرا ويب، وإنترنت للتثبيت (حوالي 1.5 GB تنزيل و3 GB مساحة).
-- ملف **Isharati_Team_Pack.zip** (بيجيك من سجود).
+- ملف **Isharati_Team_Pack.zip** (بيجيك من سجود، حوالي 7 MB): فيه المودل النهائي وهيكل الإشارات المرجعي لـ 151 كلمة (أرقام فقط، **بدون أي فيديو أو وجه**).
+
+**الملخّص (بالتفصيل تحت):** Python 3.11 ← `git clone` ← `git checkout game` ← `pip install -r requirements-game.txt` ← فك الـ zip جوّا المشروع ← `.\run_game.bat`.
+
+**الذكاء الاصطناعي (Ollama + Qwen) اختياري تماماً:** اللعبة بتشتغل كاملة بدونه، وما بتحتاجه لتجرّب. إذا بدك تجرّبه، قسم 9 بالأخير.
 
 > كل أمر بالأسفل بتكتبه بـ **PowerShell** (ابحث عنه من قائمة ابدأ). هالتعليمات مجرّبة على Python 3.11.1.
 
@@ -21,13 +25,14 @@
 git --version
 ```
 
-## 3) نزّل المشروع (فرع game)
+## 3) نزّل المشروع وانتقل لفرع game
 ```
 cd $HOME\Desktop
-git clone --branch game --single-branch https://github.com/smalsayahien22/Sign-Language-Recognition-System.git Isharati
+git clone https://github.com/smalsayahien22/Sign-Language-Recognition-System.git Isharati
 cd Isharati
+git checkout game
 ```
-(المشروع بيصير بمجلد `Isharati` على سطح المكتب. أي مكان ثاني بيصلح.)
+(المشروع بيصير بمجلد `Isharati` على سطح المكتب. أي مكان ثاني بيصلح. لازم `git checkout game`: اللعبة بفرع game مش main.) تأكد: `git branch` لازم يبيّن `* game`.
 
 ## 4) ثبّت المكتبات
 ```
@@ -37,7 +42,7 @@ py -3.11 -m venv .venv
 ```
 الأمر الأخير بياخد 10 إلى 20 دقيقة (فيه torch وmediapipe). المكتبات بتنزل جوّا `.venv` ما بتأثر على باقي جهازك.
 
-إذا ظهر خطأ `SSL: CERTIFICATE_VERIFY_FAILED` انظر قسم "مشاكل" بالأخير.
+**إذا ظهر خطأ `SSL: CERTIFICATE_VERIFY_FAILED` بأول أمرين (حتى `--upgrade pip`):** هاد برنامج الحماية (مثل Avast). الحل بسطر وحد، بقسم "مشاكل" بالأخير (`pip install --upgrade pip --cert ...`)، وبعده كمّل الأمر الأخير عادي.
 
 ## 5) حطّ محتوى الـ zip
 فك الضغط **جوّا مجلد المشروع** (`Isharati`)، ووافق على دمج المجلدات. أسهل طريقة بـ PowerShell (إذا الـ zip على سطح المكتب):
@@ -100,6 +105,7 @@ git checkout -- requirements-game.txt
 |---|---|
 | `SSL: CERTIFICATE_VERIFY_FAILED` وقت `pip install` | السبب غالباً برنامج الحماية (مثل Avast) بيفحص الاتصال. حدّث pip وفي إيدك ملف شهادة الحماية، مثلاً لـ Avast: `.venv\Scripts\python.exe -m pip install --upgrade pip --cert "C:\ProgramData\Avast Software\Avast\wscert.pem"` وبعدها كمّل الأمر العادي (pip الجديد بيستخدم شهادات ويندوز). مع برنامج حماية ثاني اسأل مين بيديره. |
 | `py -3.11` مش معروف | ما اتثبّت Python 3.11 أو ما علّمت "Add python.exe to PATH". أعد التثبيت. |
+| اللعبة بتكتب "cannot open the camera" | كاميرا مشغولة ببرنامج ثاني (Zoom, Teams, المتصفح، أو نافذة لعبة ثانية). سكّره وشغّل اللعبة من جديد. |
 | `check_team_setup.py` بيقول camera ما انفتحت | سكّر أي برنامج بيستخدم الكاميرا (Zoom, Teams, المتصفح)، أو جرّب `.\run_game.bat --camera 1`. |
 | الصفحة تعرض "الإضاءة ضعيفة، زيّد الإضاءة" | الغرفة معتمة: زيد الإضاءة أو واجه الضوء (مش ظهرك للشباك). اللعبة بتفتّح الصورة شوي تلقائياً بس الإضاءة الحقيقية أحسن. |
 | الصورة بتبيّن معكوسة (ملامح وجهي معكوسة) | هاد عرض "مرآة" (مثل المرآة). بدّله من الإعدادات ⚙ أو من زر "العرض" على الكاميرا لـ "عادي" (بيتذكّر اختيارك، وما بيغيّر اللي بيشوفه المودل). |

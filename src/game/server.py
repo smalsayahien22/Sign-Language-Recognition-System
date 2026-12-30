@@ -1268,7 +1268,7 @@ class Engine:
                 self.info["camera_name"] = sel.name
                 print(f"camera '{sel.name}' (index {sel.index}, {self.camera_reason}):", ld.describe_camera(cam), flush=True)
         if cap is None or not cap.isOpened():
-            raise RuntimeError("cannot open the camera" if not self.video else f"cannot open {self.video}")
+            raise RuntimeError("cannot open the camera: close the programs that use it (Zoom, Teams, the browser) and start the game again" if not self.video else f"cannot open {self.video}")
         self.wh = (int(cap.get(3)), int(cap.get(4)))
         self._reopen = False
         self._open_camera_profile()

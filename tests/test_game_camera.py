@@ -47,3 +47,28 @@ def test_software_brightness_brightens_dark_frames_only_and_is_capped():
     assert t.gain < 1.05 and out is bright                                              # nothing done on a bright picture
     off = cq.CameraTuner(FakeCap(), {"software_brightness": False})
     assert off.correct(dark, 50.0) is dark
+
+
+def test_a_camera_that_another_program_holds_is_reported_as_not_opened(monkeypatch):
+    # why: Windows lets a second program "open" the camera but gives no picture; the game and check_team_setup.py crashed with a TypeError instead of saying so
+    import live_demo as ld
+
+    class Busy:
+        released = False
+
+        def isOpened(self):
+            return True
+
+        def set(self, *a):
+            return True
+
+        def get(self, *a):
+            return 0.0
+
+        def read(self):
+            return False, None
+
+        def release(self):
+            Busy.released = True
+    monkeypatch.setattr(ld.cv2, "VideoCapture", lambda *a: Busy())
+    assert ld.open_camera(0, (1280, 720), tries=1) == (None, None) and Busy.released
