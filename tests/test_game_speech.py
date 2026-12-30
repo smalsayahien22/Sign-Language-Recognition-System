@@ -53,8 +53,9 @@ def test_the_page_speaks_only_through_speech_js():
     app, html, speech = (WEB / "app.js").read_text(encoding="utf-8"), (WEB / "index.html").read_text(encoding="utf-8"), (WEB / "speech.js").read_text(encoding="utf-8")
     assert not re.search(r"speechSynthesis|SpeechSynthesisUtterance|new Audio\(`/static/words_audio", app)
     assert "speechSynthesis" in speech and html.index("/static/speech.js") < html.index("/static/app.js")
-    for el in ("word-speak", "learn-speak", "sent-speak", "as-on", "as-off"):
+    for el in ("word-speak", "learn-speak", "as-on", "as-off"):
         assert f'id="{el}"' in html
+    assert 'id="sent-speak"' not in html and "spk-mini" in app                # a word and its small speaker are in one row of the sentence
     assert "mini-speak" in app and "Speech.speakSentence" in app and "Speech.guard" in app
 
 

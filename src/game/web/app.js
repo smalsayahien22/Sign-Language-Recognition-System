@@ -96,8 +96,9 @@ function drawLevels() {
   $("world-banner").innerHTML = `<div><span class="small-t">العالم ${worldNumber(w)}${w.unlocked ? "" : " – مقفول"}</span><span class="big-t">${w.name_ar}</span></div>
     <div class="wstats"><div><b>${d}/${n}</b>${isS ? "جمل" : "كلمات"}</div><div><b>${st}/${3 * n}</b>نجوم</div></div>`;
   $("sent-tools").hidden = !isS;
-  if (isS) $("sent-tools").querySelector(".sent-rule").textContent = w.mode === "continuous" ? 'نزّل إيديك لحظة بين كل كلمة والثانية، وبعد ما تخلّص الجملة اضغط "خلصت".' : 'كل كلمة بنافذة (5 ثواني): استنّى "ابدأ!"، وبين الكلمات بتشوف "الكلمة الجاية".';
+  if (isS) $("sent-tools").querySelector(".sent-rule").textContent = w.mode === "continuous" ? 'نزّل إيديك لحظة بين كل كلمة.' : 'نافذة لكل كلمة: استنّى "ابدأ!" و"الكلمة الجاية".';
   $("rec-mode").classList.toggle("on", recMode); $("rec-mode").setAttribute("aria-pressed", recMode ? "true" : "false");
+  $("rec-mode").textContent = recMode ? "شغّال" : "مطفي"; $("rec-mode-tag").hidden = !(isS && recMode);
   const path = $("path");
   path.innerHTML = "";
   const inner = document.createElement("div");
@@ -165,7 +166,7 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawPathLi
 function startWorld(w) { if (!w.unlocked) return; endShown = false; backTo = "levels"; lastRes = null; send({ cmd: "select_world", world: w.id }); }
 let recMode = false;                                                 // the sentences world in "recording for the measurement" mode: a tap on a sentence records it
 function startRecord(sid) { endShown = false; backTo = "levels"; lastRes = null; $("banner").hidden = true; send({ cmd: "start_record", sentence: sid }); }
-$("rec-mode").onclick = () => { recMode = !recMode; drawLevels(); };
+$("rec-mode").onclick = () => { recMode = !recMode; drawLevels(); };       // (the button is in the settings, "متقدّم")
 
 $("go-levels").onclick = () => { view = "levels"; loadWorlds(); render(lastState); };
 $("levels-back").onclick = () => { view = "home"; render(lastState); };
@@ -221,7 +222,7 @@ function render(s) {
   drawSettings(s);
   const r = s.round;
   if (!r) {
-    $("sent-cam").hidden = true; $("sent-speak").hidden = true; $("sent-ordered").hidden = true; prev.spKey = null; prev.autoKey = null; sentRefFor = null;
+    $("sent-cam").hidden = true; $("sent-words").hidden = true; $("sent-ordered").hidden = true; prev.autoKey = null; sentRefFor = null;
     clearTimeout(endTimer); endTimer = null; endShown = false; prev.word = null; prev.hearts = null; prev.roundKey = null;
     if (view === "play" || view === "result") {
       view = backTo;
@@ -316,7 +317,6 @@ const camLine = (s) => `الكاميرا: ${s.camera_name || "؟"}${s.camera ? "
 const rawCameraText = (p) => (!p || p.raw_mirrored === null || p.raw_mirrored === undefined ? "غير معايَرة" : p.raw_mirrored ? "معكوسة" : "طبيعية");
 function drawSettings(s) {
   const mirror = s.preview !== "normal";
-  $("preview-toggle").textContent = "العرض: " + (mirror ? "مرآة" : "عادي");
   $("pv-mirror").classList.toggle("on", mirror); $("pv-normal").classList.toggle("on", !mirror);
   $("as-on").classList.toggle("on", !!s.auto_speak); $("as-off").classList.toggle("on", !s.auto_speak);
   const ai = s.ai_order || { enabled: false, available: false, model: "" };
@@ -341,7 +341,7 @@ function drawSettings(s) {
   }
 }
 const camBadge = (b) => (b === true ? "مدمجة" : b === false ? "خارجية" : "");
-const camReason = { cli: "اخترتها من الأمر --camera", saved: "اختيارك المحفوظ", external: "اختارتها اللعبة تلقائياً: كاميرا خارجية", first: "أول كاميرا موجودة" };
+const camReason = { cli: "من الأمر --camera", saved: "اختيارك المحفوظ", external: "اختارتها اللعبة: كاميرا خارجية", first: "أول كاميرا موجودة" };
 function drawCameras(s) {
   const list = s.camera_list || [], key = JSON.stringify(list);
   if (prev.camKey !== key) {                                     // draw again only when the list changes
@@ -359,11 +359,10 @@ function drawCameras(s) {
     }
     if (!list.length) box.textContent = "ما انلقت كاميرات";
   }
-  $("cam-note").textContent = (s.camera_reason ? (camReason[s.camera_reason] || "") : "") + (s.camera_missing ? ` – الكاميرا المحفوظة "${s.camera_missing}" مش موصولة` : "") + (list.length > 1 ? " – بتبدّل الكاميرا وبتطلب معايرة جديدة لو أول مرة." : "");
+  $("cam-note").textContent = (s.camera_reason ? (camReason[s.camera_reason] || "") : "") + (s.camera_missing ? ` – الكاميرا المحفوظة "${s.camera_missing}" مش موصولة` : "") + (list.length > 1 ? " – كاميرا جديدة = معايرة جديدة." : "");
   $("calib-camname").textContent = s.camera_name ? `الكاميرا: ${s.camera_name} (${s.camera || ""})` : "";
 }
 $("cam-refresh").onclick = () => send({ cmd: "refresh_cameras" });
-$("preview-toggle").onclick = () => send({ cmd: "set_preview", mode: lastState && lastState.preview === "normal" ? "mirror" : "normal" });
 $("as-on").onclick = () => send({ cmd: "set_auto_speak", on: true });
 $("as-off").onclick = () => send({ cmd: "set_auto_speak", on: false });
 $("ai-on").onclick = () => send({ cmd: "set_ai_order", on: true });
@@ -562,10 +561,17 @@ function restartRef() { clearTimeout(ref.timer); ref.i = 0; ref.playing = true; 
 function drawRefButtons() {
   $("ref-play").textContent = ref.playing ? "⏸ إيقاف" : "▶ شغّل";
   $("ref-loop").classList.toggle("on", ref.loop); $("ref-zoomtoggle").classList.toggle("on", ref.zoomOn);
-  for (const [id, v] of [["sp-1", 1], ["sp-05", 0.5], ["sp-025", 0.25]]) $(id).classList.toggle("on", ref.speed === v);
+  for (const [id, v] of [["sp-1", 1], ["sp-025", 0.25]]) $(id).classList.toggle("on", ref.speed === v);
+  const slow = ref.speed !== 1;                                        // the visible switch: "عادي" or "بطيء", marked when slow
+  $("sp-05").textContent = slow ? `السرعة: بطيء ${ref.speed}×` : "السرعة: عادي"; $("sp-05").classList.toggle("on", slow); $("sp-05").setAttribute("aria-pressed", slow ? "true" : "false");
 }
 function setSpeed(v) { ref.speed = v; drawRefButtons(); if (ref.playing) refTick(); }
-$("sp-1").onclick = () => setSpeed(1); $("sp-05").onclick = () => setSpeed(0.5); $("sp-025").onclick = () => setSpeed(0.25);
+$("sp-1").onclick = () => setSpeed(1); $("sp-05").onclick = () => setSpeed(ref.speed === 1 ? 0.5 : 1); $("sp-025").onclick = () => setSpeed(0.25);
+const optsBtn = $("ref-opts-btn"), opts = $("ref-opts");                // the other buttons of the reference are in the small menu
+const closeOpts = () => { opts.hidden = true; optsBtn.setAttribute("aria-expanded", "false"); };
+optsBtn.onclick = (e) => { e.stopPropagation(); opts.hidden = !opts.hidden; optsBtn.setAttribute("aria-expanded", String(!opts.hidden)); };
+document.addEventListener("click", (e) => { if (!opts.hidden && !opts.contains(e.target)) closeOpts(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeOpts(); });
 $("ref-restart").onclick = restartRef;
 $("ref-play").onclick = () => {
   if (ref.playing) { ref.playing = false; clearTimeout(ref.timer); }
@@ -804,10 +810,9 @@ let sentRef = 0, sentRefFor = null;                                 // which wor
 function drawSentence(s, r) {
   const on = r.kind === "sentences" && !!r.sentence;
   $("sent-words").hidden = !on; $("sent-rule").hidden = !on;
-  if (on) $("sent-rule").textContent = s.sentence_mode === "continuous" ? 'نزّل إيديك لحظة بين كل كلمة والثانية. بعد ما تخلّص كل الكلمات اضغط "خلصت".'
-    : 'أشّر كل كلمة لما يظهر "ابدأ!"، وبين الكلمات استنّى "الكلمة الجاية". "خلصت" بتنهي نافذة الكلمة بدري.';
-  $("sent-speak").hidden = !on;
-  if (!on) { $("sent-live").hidden = true; $("sent-result").hidden = true; $("sent-ordered").hidden = true; prev.sentRefId = null; prev.spKey = null; return; }
+  if (on) $("sent-rule").textContent = s.sentence_mode === "continuous" ? 'نزّل إيديك لحظة بين كل كلمة، وبعدها اضغط "خلصت".'
+    : 'أشّر لما يظهر "ابدأ!"، واستنّى "الكلمة الجاية" بين الكلمات.';
+  if (!on) { $("sent-live").hidden = true; $("sent-result").hidden = true; $("sent-ordered").hidden = true; prev.sentRefId = null; return; }
   const sid = r.sentence.id, words = r.sentence.words, live = s.sentence_live, running = ["countdown", "recording", "evaluating"].includes(s.phase);
   if (sentRefFor !== sid) { sentRefFor = sid; sentRef = 0; autoSpeak("s:" + sid + ":" + r.attempts, () => Speech.speakSentence(words, null)); }
   if (live && live.stage === "recording") sentRef = Math.min(live.current, words.length) - 1;               // the reference follows the word that is next
@@ -817,16 +822,10 @@ function drawSentence(s, r) {
     if (det) cls += det.words[i].ok ? " ok" : " no";
     else if (live && live.stage === "recording") cls += i < live.found ? " done" : i === live.current - 1 ? " cur" : "";
     else if (i === sentRef) cls += " cur";
-    return `<button type="button" class="${cls}" role="listitem" data-i="${i}" ${running ? "disabled" : ""}><b>${i + 1}</b><span>${esc(w.ar)}</span>${det ? `<i>${det.words[i].ok ? "✓" : "✗"}</i>` : ""}</button>`;
+    return `<span class="sw-grp" role="listitem"><button type="button" class="${cls}" data-i="${i}" ${running ? "disabled" : ""}><b>${i + 1}</b><span>${esc(w.ar)}</span>${det ? `<i>${det.words[i].ok ? "✓" : "✗"}</i>` : ""}</button><button type="button" class="spk-mini" data-w="${i}" aria-label="استمع: ${esc(w.ar)}" ${running ? "disabled" : ""}>${SPK}</button></span>`;
   }).join("");
   $("sent-words").querySelectorAll(".sw").forEach((b) => { b.onclick = () => { sentRef = Number(b.dataset.i); drawSentence(lastState, r); }; });
-  const sp = $("sent-speak"), spKey = sid + ":" + running;
-  sp.hidden = false;
-  if (prev.spKey !== spKey) {
-    prev.spKey = spKey;
-    sp.innerHTML = words.map((w, i) => `<button type="button" class="btn3d btn-secondary small-btn" data-i="${i}" aria-label="استمع: ${esc(w.ar)}" ${running ? "disabled" : ""}>${SPK} ${esc(w.ar)}</button>`).join("");
-    sp.querySelectorAll("button").forEach((b) => { b.onclick = () => Speech.speakWord(words[Number(b.dataset.i)]); });
-  }
+  $("sent-words").querySelectorAll(".spk-mini").forEach((b) => { b.onclick = () => Speech.speakWord(words[Number(b.dataset.w)]); });
   const cur = words[Math.max(0, Math.min(sentRef, words.length - 1))];
   if (prev.sentRefId !== sid + ":" + cur.id) { prev.sentRefId = sid + ":" + cur.id; $("ref-word").textContent = cur.ar; loadReference(cur.id); }
   const so = s.sentence_ordered;

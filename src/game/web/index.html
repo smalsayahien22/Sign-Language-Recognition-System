@@ -20,52 +20,30 @@
 <div id="settings" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="settings-title">
   <div class="modal-card">
     <h2 id="settings-title">الإعدادات</h2>
-    <div class="set-row">
-      <span class="set-label">الكاميرا</span>
-      <button id="cam-refresh" class="btn3d btn-secondary small-btn">تحديث القائمة</button>
-      <div id="cam-list" class="cam-list"></div>
-      <span id="cam-note" class="set-note"></span>
-    </div>
-    <div class="set-row">
-      <span class="set-label">عرض الكاميرا</span>
-      <div class="seg">
-        <button id="pv-mirror" class="btn3d seg-btn">مرآة</button>
-        <button id="pv-normal" class="btn3d seg-btn">عادي</button>
-      </div>
-      <span class="set-note">للعرض بس: ما بيغيّر الصورة اللي بتدخل المودل.</span>
-    </div>
-    <div class="set-row">
-      <span class="set-label">طريقة تسجيل الجمل</span>
-      <div class="seg">
-        <button id="sm-word" class="btn3d seg-btn">كلمة كلمة</button>
-        <button id="sm-cont" class="btn3d seg-btn">مستمر</button>
-      </div>
-      <span class="set-note">"كلمة كلمة" (الافتراضي): نافذة لكل كلمة والمرجع بينتقل للكلمة الجاية. "مستمر": تسجيل واحد لكل الجملة، ولازم تنزّل إيديك بين الكلمات.</span>
-    </div>
-    <div class="set-row">
-      <span class="set-label">النطق</span>
-      <div class="seg">
-        <button id="as-on" class="btn3d seg-btn">مفعّل</button>
-        <button id="as-off" class="btn3d seg-btn">مطفي</button>
-      </div>
-      <span class="set-note">"انطق الكلمة تلقائياً لما تظهر" (مطفي افتراضياً). ما في نطق أثناء العدّ التنازلي والتسجيل. زر "استمع" (مكبّر الصوت) موجود جنب الكلمة بكل الشاشات.</span>
-      <span id="voice-note" class="set-note"></span>
-    </div>
-    <div class="set-row">
-      <span class="set-label">ترتيب الجملة بالذكاء الاصطناعي</span>
-      <div class="seg">
-        <button id="ai-on" class="btn3d seg-btn">مفعّل</button>
-        <button id="ai-off" class="btn3d seg-btn">مطفي</button>
-      </div>
-      <span id="ai-note" class="set-note"></span>
-      <span class="set-note">اختياري. بيحوّل الإشارات (أب + يفتح + باب) لجملة (يفتح الأب الباب) بموديل صغير على جهازك (Ollama). بنعرضها ونحكيها بس، والتقييم ما بيتغيّر. ما في طلب أثناء التسجيل. إذا مش متوفر، بتشتغل اللعبة عادي بالإشارات.</span>
-    </div>
-    <div class="set-row">
-      <span class="set-label">معايرة الكاميرا</span>
-      <span id="cal-status" class="set-status"></span>
-      <button id="recal" class="btn3d btn-secondary small-btn">أعد المعايرة</button>
-      <span class="set-note">بتطلب منك ترفع إيدك اليمين فوق راسك لثانيتين.</span>
-    </div>
+    <section class="set-sec">
+      <h3>الكاميرا</h3>
+      <div class="set-row"><button id="cam-refresh" class="btn3d btn-secondary small-btn">تحديث القائمة</button><div id="cam-list" class="cam-list"></div><span id="cam-note" class="set-note"></span></div>
+      <div class="set-row"><span class="set-label">عرض الكاميرا</span><div class="seg"><button id="pv-mirror" class="btn3d seg-btn">مرآة</button><button id="pv-normal" class="btn3d seg-btn">عادي</button></div></div>
+    </section>
+    <section class="set-sec">
+      <h3>الصوت والنطق</h3>
+      <div class="set-row"><span class="set-label">انطق الكلمة لما تظهر</span><div class="seg"><button id="as-on" class="btn3d seg-btn">مفعّل</button><button id="as-off" class="btn3d seg-btn">مطفي</button></div></div>
+      <span class="set-note">ما في نطق أثناء العدّ والتسجيل. <span id="voice-note"></span></span>
+    </section>
+    <section class="set-sec">
+      <h3>الذكاء الاصطناعي</h3>
+      <div class="set-row"><span class="set-label">ترتيب جملة الترجمة الحرة</span><div class="seg"><button id="ai-on" class="btn3d seg-btn">مفعّل</button><button id="ai-off" class="btn3d seg-btn">مطفي</button></div></div>
+      <span class="set-note">اختياري، على جهازك (Ollama): <span id="ai-note"></span></span>
+    </section>
+    <details class="set-sec set-adv">
+      <summary><h3>متقدّم</h3></summary>
+      <div class="set-row"><span class="set-label">طريقة تسجيل الجمل</span><div class="seg"><button id="sm-word" class="btn3d seg-btn">كلمة كلمة</button><button id="sm-cont" class="btn3d seg-btn">مستمر</button></div></div>
+      <span class="set-note">كلمة كلمة: نافذة لكل كلمة. مستمر: تسجيل واحد للجملة.</span>
+      <div class="set-row"><span class="set-label">معايرة الكاميرا</span><span id="cal-status" class="set-status"></span><button id="recal" class="btn3d btn-secondary small-btn">أعد المعايرة</button></div>
+      <span class="set-note">ارفع إيدك اليمين فوق راسك ثانيتين.</span>
+      <div class="set-row"><span class="set-label">وضع التسجيل للقياس</span><button id="rec-mode" class="btn3d btn-secondary small-btn" aria-pressed="false">مطفي</button></div>
+      <span class="set-note">بيحفظ نقاط الجسم بدون صور، للقياس. بعدها اضغط على جملة بخريطة الجمل.</span>
+    </details>
     <button id="settings-close" class="btn3d btn-primary small-btn close-btn">إغلاق</button>
   </div>
 </div>
@@ -112,7 +90,7 @@
     <section class="home-text">
       <span class="tag">لغة الإشارة العربية</span>
       <h1>إيدك بتحكي،<br><span class="hl">وإشارتي بتعلّمك</span></h1>
-      <p>شوف الإشارة، قلّدها قدّام الكاميرا، واكسب نجوم. 151 كلمة بانتظارك، من "السلام عليكم" لـ"شكراً".</p>
+      <p>شوف الإشارة، قلّدها، واكسب نجوم. 151 كلمة بانتظارك.</p>
       <div class="btn-row"><button id="go-levels" class="btn3d btn-primary big-cta"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg>العب</button></div>
       <div class="btn-row sub-row">
         <button id="go-learn" class="btn3d btn-secondary mid-cta">تعلّم الكلمات</button>
@@ -154,8 +132,8 @@
     <nav id="world-chips" class="world-chips" aria-label="العوالم"></nav>
     <div id="world-banner" class="world-banner"></div>
     <div id="sent-tools" class="sent-tools" hidden>
-      <p class="sent-rule">نزّل إيديك لحظة بين كل كلمة والثانية، وبعد ما تخلّص الجملة اضغط "خلصت".</p>
-      <button id="rec-mode" class="btn3d btn-secondary small-btn" aria-pressed="false" title="بيحفظ نقاط الإيدين والجسم (بدون صور) مع الجملة الصح، للقياس">وضع التسجيل للقياس</button>
+      <p class="sent-rule">نزّل إيديك لحظة بين كل كلمة.</p>
+      <span id="rec-mode-tag" class="practice-tag" hidden>وضع التسجيل للقياس شغّال</span>
     </div>
     <div id="path" class="path"></div>
   </main>
@@ -178,8 +156,7 @@
       <span id="challenge" class="flame" hidden title="كلمة تحدّي: نقاطها ×2"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path class="flame-i" d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-8z"/></svg>تحدّي ×2</span>
     </div>
     <div id="sent-words" class="sent-words" role="list" aria-label="كلمات الجملة" hidden></div>
-    <div id="sent-speak" class="sent-speak" aria-label="استمع لكل كلمة" hidden></div>
-    <p id="sent-rule" class="sent-rule" hidden>نزّل إيديك لحظة بين كل كلمة والثانية. بعد ما تخلّص كل الكلمات اضغط "خلصت".</p>
+    <p id="sent-rule" class="sent-rule" hidden>نزّل إيديك لحظة بين كل كلمة، وبعدها اضغط "خلصت".</p>
     <div class="stage">
       <!-- المرجع -->
       <section id="ref-card" class="ref-card">
@@ -201,16 +178,18 @@
         </div>
         <div id="ref-info" class="ref-info"></div>
         <div class="ref-controls">
-          <div class="seg ref-speed" role="group" aria-label="السرعة">
-            <button id="sp-1" class="btn3d seg-btn on">عادي</button>
-            <button id="sp-05" class="btn3d seg-btn">0.5×</button>
-            <button id="sp-025" class="btn3d seg-btn">0.25×</button>
-          </div>
           <button id="ref-play" class="btn3d btn-secondary small-btn">⏸ إيقاف</button>
-          <button id="ref-restart" class="btn3d btn-secondary small-btn">↺ إعادة</button>
-          <button id="ref-loop" class="btn3d btn-secondary small-btn on">تكرار</button>
-          <button id="ref-zoomtoggle" class="btn3d btn-secondary small-btn on">تقريب اليدين</button>
-          <button id="ref-mode" class="btn3d btn-secondary small-btn">الهيكل بدل الفيديو</button>
+          <button id="sp-05" class="btn3d btn-secondary small-btn speed-toggle" aria-pressed="false" title="بطيء / عادي">السرعة: عادي</button>
+          <div class="ref-opts-wrap">
+            <button id="ref-opts-btn" class="btn3d btn-secondary small-btn" aria-haspopup="true" aria-expanded="false"><svg class="opt-i" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg> خيارات</button>
+            <div id="ref-opts" class="ref-opts" role="menu" hidden>
+              <div class="seg ref-speed" role="group" aria-label="السرعة"><button id="sp-1" class="btn3d seg-btn on">عادي</button><button id="sp-025" class="btn3d seg-btn">0.25×</button></div>
+              <button id="ref-restart" class="btn3d btn-secondary small-btn">↺ إعادة</button>
+              <button id="ref-loop" class="btn3d btn-secondary small-btn on">تكرار</button>
+              <button id="ref-zoomtoggle" class="btn3d btn-secondary small-btn on">تقريب اليدين</button>
+              <button id="ref-mode" class="btn3d btn-secondary small-btn">الهيكل بدل الفيديو</button>
+            </div>
+          </div>
         </div>
       </section>
       <!-- الكاميرا -->
@@ -224,7 +203,6 @@
           <div id="rec" class="rec" hidden><span class="dot"></span> تسجيل <span id="rec-left"></span></div>
           <div id="bar" class="bar" hidden><div id="bar-fill"></div></div>
           <div id="sent-live" class="sent-live" hidden></div>
-          <button id="preview-toggle" class="preview-toggle btn3d" title="عكس عرض الكاميرا (للعرض فقط)">العرض: مرآة</button>
           <div id="confetti" class="confetti" aria-hidden="true"></div>
           <div id="banner" class="banner" hidden></div>
         </div>
@@ -297,7 +275,7 @@
         <div id="free-rec" class="rec" hidden><span class="dot"></span> عم بسجّل إشارة</div>
       </div>
       <div id="free-cam-name" class="cam-name"></div>
-      <p class="sent-rule">اضغط "ابدأ"، وأشّر كلمة كلمة، ونزّل إيديك لحظة بين كل كلمة والثانية. الكلمة بتنكتب لما الموديل يكون متأكد 50% أو أكثر.</p>
+      <p class="sent-rule">اضغط "ابدأ" وأشّر كلمة كلمة. بتنكتب لما الموديل يتأكد 50%.</p>
     </section>
     <section class="free-side">
       <div class="prog-card free-card">
@@ -375,7 +353,7 @@
           <button id="learn-speak" class="btn3d btn-secondary small-btn speak-btn" type="button" aria-label="استمع" disabled><svg class="spk-i" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg> استمع</button>
           <button id="learn-practice" class="btn3d btn-primary mid-cta" disabled>جرّب بنفسك (تدريب حر)</button>
         </div>
-        <span class="set-note learn-note">التدريب الحر بدون قلوب ولا نقاط، وبينحسب بس بسجل محاولاتك.</span>
+        <span class="set-note learn-note">التدريب الحر: بدون قلوب ولا نقاط.</span>
         <div id="learn-ref-slot" class="learn-ref-slot"></div>
       </div>
     </div>
@@ -387,7 +365,7 @@
   <header class="top">
     <button id="prog-back" class="icon-btn" aria-label="رجوع للرئيسية"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
     <span class="brand-name small">تقدّمي</span>
-    <button id="prog-export" class="btn3d btn-primary small-btn export-btn">تصدير CSV</button>
+    <button id="prog-export" class="btn3d btn-secondary small-btn export-btn">تصدير CSV</button>
   </header>
   <main class="prog-main">
     <div id="prog-export-msg" class="export-msg" hidden></div>

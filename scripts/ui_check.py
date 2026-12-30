@@ -282,11 +282,14 @@ setTimeout(() => {
     tick(base({ notice: 'انلغت المحاولة: قرّب شوي' }));
     out.notice = { hidden: $('notice').hidden, text: $('notice').textContent };
     tick(base({ preview: 'normal', camera_profile: { known: true, calibrated: true, raw_mirrored: true, input_flipped: false } }));
-    out.settings = { toggle: $('preview-toggle').textContent, pvNormalOn: $('pv-normal').classList.contains('on'), pvMirrorOn: $('pv-mirror').classList.contains('on'), status: $('cal-status').textContent };
+    out.settings = { toggleGone: !document.getElementById('preview-toggle'), pvNormalOn: $('pv-normal').classList.contains('on'), pvMirrorOn: $('pv-mirror').classList.contains('on'), status: $('cal-status').textContent };
+    out.layout = { headings: [...document.querySelectorAll('#settings .set-sec > h3, #settings .set-sec > summary > h3')].map((h) => h.textContent), advOpen: document.querySelector('.set-adv').open,
+      advHas: ['sm-word', 'sm-cont', 'recal', 'rec-mode'].every((i) => !!$(i).closest('.set-adv')), notes: [...document.querySelectorAll('#settings .set-note')].map((n) => n.textContent.trim().length),
+      rules: [...document.querySelectorAll('.sent-rule')].map((n) => n.textContent.trim().length), home: document.querySelector('.home-text p').textContent.trim().length };
     out.cams = { items: document.querySelectorAll('.cam-item').length, active: [...document.querySelectorAll('.cam-item.on')].map((b) => b.textContent), badges: [...document.querySelectorAll('.cam-item .badge')].map((b) => b.textContent),
                  note: $('cam-note').textContent, calibName: $('calib-camname').textContent };
     document.querySelectorAll('.cam-item')[0].click(); document.querySelectorAll('.cam-item')[1].click(); $('cam-refresh').click();
-    $('preview-toggle').click(); $('pv-mirror').click(); $('recal').click();
+    $('pv-normal').click(); $('pv-mirror').click(); $('recal').click();
     tick(base({ calibration: { show: true, active: true, stage: 'holding', progress: 0.5, message: 'ممتاز، خلّيها فوق…' } }));
     out.calib = { visible: !$('calib').hidden, fill: $('calib-fill').style.width, msg: $('calib-msg').textContent, skipShown: !$('calib-skip').hidden, okShown: !$('calib-ok').hidden };
     $('calib-skip').click();
@@ -309,6 +312,14 @@ setTimeout(() => {
       R.start = { badge: $('ref-badge').textContent, startHit: $('ref-start').classList.contains('hit'), zoomShown: !$('ref-zoombox').hidden, legend: !$('ref-legend').hidden };
       $('sp-025').click(); R.speed = [ref.speed, $('sp-025').classList.contains('on'), $('sp-1').classList.contains('on')];
       $('sp-1').click(); R.speed1 = ref.speed;
+      R.visible = [...document.querySelectorAll('.ref-controls > button, .ref-controls > .ref-opts-wrap > button')].map((b) => b.id);
+      R.hiddenInMenu = ['sp-1', 'sp-025', 'ref-restart', 'ref-loop', 'ref-zoomtoggle', 'ref-mode'].every((i) => !!$(i).closest('#ref-opts')); R.menuClosed = $('ref-opts').hidden;
+      R.sw0 = [$('sp-05').textContent, $('sp-05').classList.contains('on'), $('sp-05').getAttribute('aria-pressed')];
+      $('sp-05').click(); R.sw1 = [ref.speed, $('sp-05').textContent, $('sp-05').classList.contains('on'), $('sp-05').getAttribute('aria-pressed')];
+      $('sp-025').click(); R.sw25 = [ref.speed, $('sp-05').textContent]; $('sp-05').click(); R.sw2 = [ref.speed, $('sp-05').textContent, $('sp-05').classList.contains('on')];
+      $('ref-opts-btn').click(); R.menuOpen = [!$('ref-opts').hidden, $('ref-opts-btn').getAttribute('aria-expanded'), $('ref-opts').querySelectorAll('button').length];
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); R.menuEsc = $('ref-opts').hidden;
+      $('ref-opts-btn').click(); document.body.click(); R.menuOutside = $('ref-opts').hidden;
       $('ref-play').click(); R.paused = [ref.playing, $('ref-play').textContent];
       const bar = $('ref-bar').getBoundingClientRect();
       $('ref-bar').dispatchEvent(new MouseEvent('click', { clientX: bar.left + 1, bubbles: true }));         // the left end of the bar = the end of the sign (RTL)
@@ -406,31 +417,32 @@ setTimeout(() => {
         P.tabs = [];
         for (let i = 0; i < document.querySelectorAll('#learn-chips .wchip').length; i++) { document.querySelectorAll('#learn-chips .wchip')[i].click(); P.tabs.push({ sel: document.querySelector('#learn-chips .wchip.sel').textContent, words: [...document.querySelectorAll('#learn-words .lar')].map((x) => x.textContent), second: [...document.querySelectorAll('#learn-words .len')].map((x) => x.textContent), count: $('learn-count').parentElement.textContent.trim() }); }
         // --- sentences: the world on the map, the play screen with "word 2/3", the result of every word, the recording mode, the end screen
+        const chipsOf = () => [...$('sent-words').querySelectorAll('.sw')];
         const S = {}, sentCmds = () => window.__sent.map((m) => JSON.parse(m)), lastCmd = (c) => sentCmds().filter((m) => m.cmd === c).slice(-1)[0];
         await loadWorlds(); tick(base({ round: null })); $('go-levels').click(); await wait(60);
         const sw = worlds.find((w) => w.kind === 'sentences'); selWorld = sw.id; drawLevels();
         S.map = { chips: $('world-chips').children.length, last: $('world-chips').lastChild.textContent, nodes: document.querySelectorAll('.node.sentence').length, tools: vis('sent-tools'), banner: txt('world-banner'),
                   done: document.querySelectorAll('.node.sentence.done').length, labels: [...document.querySelectorAll('.node.sentence .wlabel')].slice(0, 2).map((x) => x.textContent), nodeWidth: Math.round(document.querySelector('.node.sentence').getBoundingClientRect().width) };
         document.querySelector('.node.sentence').click(); S.cmdPlay = lastCmd('select_world');
-        $('rec-mode').click(); S.rec = { on: $('rec-mode').classList.contains('on'), pressed: $('rec-mode').getAttribute('aria-pressed') };
+        $('rec-mode').click(); S.rec = { on: $('rec-mode').classList.contains('on'), pressed: $('rec-mode').getAttribute('aria-pressed'), text: $('rec-mode').textContent, tag: vis('rec-mode-tag'), inAdvanced: !!$('rec-mode').closest('.set-adv') };
         document.querySelectorAll('.node.sentence')[3].click(); S.cmdRec = lastCmd('start_record');
         $('rec-mode').click(); selWorld = worlds[0].id; drawLevels(); S.toolsHidden = !vis('sent-tools');
         tick(sbase({})); await wait(40);
-        S.play = { visible: vis('screen-play'), cls: $('screen-play').classList.contains('sentence'), label: txt('word-label'), word: txt('word'), chips: $('sent-words').children.length, chipText: [...$('sent-words').children].map((b) => b.textContent.replace(/\s+/g, ' ').trim()),
-                   rule: vis('sent-rule'), ruleText: txt('sent-rule'), live: vis('sent-live'), result: vis('sent-result'), start: txt('start'), startOff: $('start').disabled, ref: txt('ref-word'), cur: [...$('sent-words').children].map((b) => b.classList.contains('cur')), hearts: $('hearts').querySelectorAll('svg').length };
-        $('sent-words').children[1].click(); await wait(20); S.refPick = { word: txt('ref-word'), cur: [...$('sent-words').children].map((b) => b.classList.contains('cur')) };
-        tick(sbase({ phase: 'countdown', time_left: 2.2 })); S.countdown = { chipsOff: [...$('sent-words').children].every((b) => b.disabled), overlay: txt('overlay'), live: vis('sent-live') };
+        S.play = { visible: vis('screen-play'), cls: $('screen-play').classList.contains('sentence'), label: txt('word-label'), word: txt('word'), chips: chipsOf().length, chipText: chipsOf().map((b) => b.textContent.replace(/\s+/g, ' ').trim()),
+                   rule: vis('sent-rule'), ruleText: txt('sent-rule'), live: vis('sent-live'), result: vis('sent-result'), start: txt('start'), startOff: $('start').disabled, ref: txt('ref-word'), cur: chipsOf().map((b) => b.classList.contains('cur')), hearts: $('hearts').querySelectorAll('svg').length };
+        chipsOf()[1].click(); await wait(20); S.refPick = { word: txt('ref-word'), cur: chipsOf().map((b) => b.classList.contains('cur')) };
+        tick(sbase({ phase: 'countdown', time_left: 2.2 })); S.countdown = { chipsOff: chipsOf().every((b) => b.disabled), overlay: txt('overlay'), live: vis('sent-live') };
         tick(sbase({ phase: 'recording', time_left: 11, sentence_live: live({ found: 1, current: 2, recording: true }) })); await wait(20);
-        S.rec1 = { live: vis('sent-live'), liveText: txt('sent-live'), dot: !!$('sent-live').querySelector('.lv-dot'), start: txt('start'), startOff: $('start').disabled, classes: [...$('sent-words').children].map((b) => b.className.replace('sw', '').trim()), ref: txt('ref-word'),
+        S.rec1 = { live: vis('sent-live'), liveText: txt('sent-live'), dot: !!$('sent-live').querySelector('.lv-dot'), start: txt('start'), startOff: $('start').disabled, classes: chipsOf().map((b) => b.className.replace('sw', '').trim()), ref: txt('ref-word'),
                    fill: $('bar-fill').style.width, left: txt('rec-left') };
         $('start').click(); S.cmdFinish = lastCmd('finish_attempt');
-        tick(sbase({ phase: 'recording', time_left: 6, sentence_live: live({ found: 3, current: 3, recording: false }) })); S.rec3 = { liveText: txt('sent-live'), classes: [...$('sent-words').children].map((b) => b.className.replace('sw', '').trim()), start: txt('start') };
+        tick(sbase({ phase: 'recording', time_left: 6, sentence_live: live({ found: 3, current: 3, recording: false }) })); S.rec3 = { liveText: txt('sent-live'), classes: chipsOf().map((b) => b.className.replace('sw', '').trim()), start: txt('start') };
         tick(sbase({ phase: 'recording', time_left: 4, attempt_seconds: 5, sentence_live: live({ mode: 'word_by_word', found: 1, current: 2, gap: true }) })); S.gap = txt('sent-live');
         tick(sbase({ phase: 'evaluating', time_left: 0 }));
         S.noPrimaryDuringJudge = $('start').disabled;
         const oks = [true, false, true];
         showResult(sres(oks)); tick(sbase({ phase: 'result' })); await wait(20);
-        S.good = { banner: txt('banner'), cls: $('banner').className, confetti: $('confetti').children.length, chips: [...$('sent-words').children].map((b) => b.className.replace('sw', '').trim()), marks: [...$('sent-words').querySelectorAll('i')].map((i) => i.textContent),
+        S.good = { banner: txt('banner'), cls: $('banner').className, confetti: $('confetti').children.length, chips: chipsOf().map((b) => b.className.replace('sw', '').trim()), marks: [...$('sent-words').querySelectorAll('i')].map((i) => i.textContent),
                    panel: vis('sent-result'), items: [...$('sent-result').querySelectorAll('.sr')].map((x) => [x.className.replace('sr', '').trim(), x.querySelector('.sr-m').textContent, x.querySelector('small').textContent.replace(/\s+/g, ' ')]),
                    note: txt('sent-result').split(' ').slice(-12).join(' '), next: txt('start'), diag: $('diag-table').rows.length };
         showResult(sres([true, true, true])); tick(sbase({ phase: 'result' })); S.all = { banner: txt('banner'), bonus: txt('banner').includes('مكافأة') };
@@ -485,7 +497,7 @@ setTimeout(() => {
         S.wbwWin = { start: txt('start'), startOff: $('start').disabled, liveText: txt('sent-live') };
         tick(wsb({ phase: 'recording', time_left: 5, sentence_live: live({ mode: 'word_by_word', found: 1, current: 2, gap: true, gap_left: 1.4, can_finish: false }) })); await wait(20);
         S.wbwGap = { overlay: vis('overlay'), text: txt('overlay'), next: txt('overlay').includes('الكلمة الجاية: ' + JSON.parse('__S_PARTS__')[1].ar), number: $('overlay').querySelector('.cd').textContent, liveText: txt('sent-live'),
-                     ref: txt('ref-word'), start: txt('start'), startOff: $('start').disabled, chips: [...$('sent-words').children].map((b) => b.className.replace('sw', '').trim()) };
+                     ref: txt('ref-word'), start: txt('start'), startOff: $('start').disabled, chips: chipsOf().map((b) => b.className.replace('sw', '').trim()) };
         tick(wsb({ phase: 'recording', time_left: 5, sentence_live: live({ mode: 'word_by_word', found: 1, current: 2, recording: true }) })); await wait(20);
         S.wbwGo = { overlay: txt('overlay'), start: txt('start'), startOff: $('start').disabled };
         tick(base({ round: null, sentence_mode: 'word_by_word' })); S.setWbw = [$('sm-word').classList.contains('on'), $('sm-cont').classList.contains('on')];
@@ -512,11 +524,11 @@ setTimeout(() => {
         tick(base({ phase: 'recording', time_left: 3 })); K.recBlocked = Speech.blocked() && Speech.speak('كلمة', ['1']) === 'blocked';
         tick(base({ phase: 'idle' })); K.cancelledOnBlock = cancels.length > 0;
         tick(sbase({})); $('word-speak').click(); K.sentence = lastSpoke();
-        K.sentBtns = [...$('sent-speak').querySelectorAll('button')].map((b) => b.textContent.replace(/\s+/g, ' ').trim()); K.sentIcons = $('sent-speak').querySelectorAll('button svg').length; K.sentShown = vis('sent-speak');
-        $('sent-speak').querySelectorAll('button')[1].click(); K.sentWord = lastSpoke();
-        tick(sbase({ phase: 'countdown', time_left: 2 })); K.sentOff = [...$('sent-speak').querySelectorAll('button')].every((b) => b.disabled);
-        tick(sbase({})); K.sentOn = [...$('sent-speak').querySelectorAll('button')].every((b) => !b.disabled);
-        tick(base({ round: null })); K.sentHidden = !vis('sent-speak');
+        const spk = () => [...$('sent-words').querySelectorAll('.spk-mini')]; K.sentBtns = spk().map((b) => b.getAttribute('aria-label')); K.sentIcons = spk().filter((b) => b.querySelector('svg')).length; K.sentShown = vis('sent-words') && chipsOf().length === spk().length; K.oneRow = !$('sent-speak');
+        spk()[1].click(); K.sentWord = lastSpoke();
+        tick(sbase({ phase: 'countdown', time_left: 2 })); K.sentOff = spk().every((b) => b.disabled);
+        tick(sbase({})); K.sentOn = spk().every((b) => !b.disabled);
+        tick(base({ round: null })); K.sentHidden = !vis('sent-words');
         voices = []; files.length = 0; const wsent = __S_PARTS__;
         K.noVoice = Speech.speakSentence(wsent, null); await wait(40); K.files = files.map((u) => u.split('/').slice(-2).join('/')); K.wantFiles = wsent.map((w) => 'words_audio/' + w.id + '.wav');
         voices = [{ name: 'v', lang: 'ar-SA' }]; Speech.speakSentence(wsent, 'جملة مرتّبة'); K.qwen = lastSpoke();
@@ -585,6 +597,8 @@ SCREENS = {
     "practice": "loadProfiles().then(() => { backTo = 'learn'; tick(prac({ phase: 'result' })); showResult({ ...sample, practice: true, points: 0, round: prac({}).round }); tick(prac({ phase: 'result' })); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(8); drawRefButtons(); }, 500); });",
     "progress": "loadProfiles().then(() => { tick(base({ round: null })); $('go-progress').click(); });",
     "settings": "tick(base({ round: null })); $('gear').click();",
+    "ref_options_open": "tick(base({})); setTimeout(() => { $('sp-05').click(); ref.playing = false; clearTimeout(ref.timer); showRefFrame(8); drawRefButtons(); $('ref-opts-btn').click(); }, 500);",
+    "settings_advanced": "tick(base({ round: null, ai_order: { enabled: true, available: true, model: 'qwen3:1.7b' } })); $('gear').click(); document.querySelector('.set-adv').open = true;",
     "speak_settings": "tick(base({ round: null, auto_speak: true })); $('gear').click();",
     "ai_settings": "tick(base({ round: null, ai_order: { enabled: true, available: true, model: 'qwen3:1.7b' } })); $('gear').click();",
     "free_ordered": "tick(fstate({ words: FREE_W, text: 'أب يفتح', ordered: { status: 'ok', signs: 'أب + يفتح', text: 'يفتح الأب' }, ...{} })); $('go-free').click(); $('free-cam').src = 'data:image/jpeg;base64,' + window.__cam; setTimeout(() => tick(fstate({ words: FREE_W, text: 'أب يفتح', ordered: { status: 'ok', signs: 'أب + يفتح', text: 'يفتح الأب' } })), 100);",
@@ -698,14 +712,18 @@ def main():
         "wrong": "انكسر قلب" in o["wrong"]["banner"] and "يشم" in o["wrong"]["banner"] and "bad" in o["wrong"]["cls"],
         "invalid": "برا الصورة" in o["invalid"]["banner"] and "warn" in o["invalid"]["cls"],
         "notice": o["notice"]["hidden"] is False,
-        "preview toggle + settings": o["settings"]["toggle"] == "العرض: عادي" and o["settings"]["pvNormalOn"] and not o["settings"]["pvMirrorOn"] and "معكوسة" in o["settings"]["status"],
-        "preview/calibration commands": [m for m in o["sent"] if m["cmd"] != "select_world"] == [{"cmd": "select_camera", "name": "USB2.0 HD UVC WebCam"}, {"cmd": "refresh_cameras"}, {"cmd": "set_preview", "mode": "mirror"}, {"cmd": "set_preview", "mode": "mirror"}, {"cmd": "start_calibration"}, {"cmd": "skip_calibration"}],
+        "settings: four sections (camera, sound and speech, AI, advanced); the advanced one is folded and has the sentence mode, the calibration and the recording mode": o["layout"]["headings"] == ["الكاميرا", "الصوت والنطق", "الذكاء الاصطناعي", "متقدّم"] and not o["layout"]["advOpen"] and o["layout"]["advHas"],
+        "short texts: every note of the settings <= 100 letters, every instruction line <= 60, the home line <= 60": max(o["layout"]["notes"]) <= 100 and max(o["layout"]["rules"]) <= 60 and o["layout"]["home"] <= 60,
+        "preview toggle + settings": o["settings"]["toggleGone"] and o["settings"]["pvNormalOn"] and not o["settings"]["pvMirrorOn"] and "معكوسة" in o["settings"]["status"],
+        "preview/calibration commands": [m for m in o["sent"] if m["cmd"] != "select_world"] == [{"cmd": "select_camera", "name": "USB2.0 HD UVC WebCam"}, {"cmd": "refresh_cameras"}, {"cmd": "set_preview", "mode": "normal"}, {"cmd": "set_preview", "mode": "mirror"}, {"cmd": "start_calibration"}, {"cmd": "skip_calibration"}],
         "camera list by name": o["cams"]["items"] == 2 and len(o["cams"]["active"]) == 1 and o["cams"]["active"][0].startswith("✓ UGREEN Camera") and o["cams"]["badges"] == ["مدمجة", "خارجية"] and "خارجية" in o["cams"]["note"] and "UGREEN Camera" in o["cams"]["calibName"],
         "calibration overlay": o["calib"]["visible"] and o["calib"]["fill"] == "50%" and o["calib"]["skipShown"] and not o["calib"]["okShown"] and o["calibDone"]["visible"] and o["calibDone"]["okShown"] and not o["calibDone"]["skipShown"] and o["calibClosed"],
         "raw camera in the diagnostics": o["diagRaw"],
         "result": o["result"]["visible"] and o["result"]["playHidden"] and o["result"]["words"] == f"{NW}/{NW}" and o["result"]["listed"] == NW,
         "reference": "فيديو" in o["reference"]["info"] or "هيكل" in o["reference"]["info"],
         "reference player": o["ref"]["start"]["badge"] == "بداية" and o["ref"]["start"]["startHit"] and o["ref"]["start"]["zoomShown"] and o["ref"]["start"]["legend"] and o["ref"]["word"] == PLAY.ar,
+        "reference: only play / stop and the speed switch are in view; the rest is in the menu (opens, closes with Esc and a click outside)": o["ref"]["visible"] == ["ref-play", "sp-05", "ref-opts-btn"] and o["ref"]["hiddenInMenu"] and o["ref"]["menuClosed"] and o["ref"]["menuOpen"] == [True, "true", 6] and o["ref"]["menuEsc"] and o["ref"]["menuOutside"],
+        "speed switch says its state: عادي / بطيء, marked when slow, switches back": o["ref"]["sw0"] == ["السرعة: عادي", False, "false"] and o["ref"]["sw1"] == [0.5, "السرعة: بطيء 0.5×", True, "true"] and o["ref"]["sw25"] == [0.25, "السرعة: بطيء 0.25×"] and o["ref"]["sw2"] == [1, "السرعة: عادي", False],
         "reference speeds 1x / 0.5x / 0.25x": o["ref"]["speed"] == [0.25, True, False] and o["ref"]["speed1"] == 1,
         "reference pause / play / restart / loop": o["ref"]["paused"] == [False, "▶ شغّل"] and o["ref"]["played"][0] is True and o["ref"]["restart"] == [0, True] and o["ref"]["loopOff"] == [False, False],
         "reference timeline start and end marks": o["ref"]["seekEnd"] == [2, "نهاية", True, "100%"] and o["ref"]["seekStart"] == [0, "بداية"],
@@ -758,9 +776,9 @@ def main():
     checks.update({
         "sentences world on the map: 12th chip, 15 sentence nodes, the rule and the recording switch": S["map"]["chips"] == len(REAL) + 1 and "جمل" in S["map"]["last"] and S["map"]["nodes"] == len(SW.words) and S["map"]["tools"] and S["toolsHidden"]
                       and S["map"]["done"] == len(SENT_STARS) and f"العالم {len(REAL) + 1}" in S["map"]["banner"] and f"{len(SENT_STARS)}/{len(SW.words)}" in S["map"]["banner"] and S["map"]["labels"] == [SW.words[0].ar, SW.words[1].ar] and S["map"]["nodeWidth"] >= 140,
-        "sentences: a tap plays the world, in the recording mode it records that sentence": S["cmdPlay"] == dict(cmd="select_world", world="sentences") and S["rec"] == dict(on=True, pressed="true") and S["cmdRec"] == dict(cmd="start_record", sentence=SW.words[3].id),
+        "sentences: a tap plays the world, in the recording mode it records that sentence": S["cmdPlay"] == dict(cmd="select_world", world="sentences") and S["rec"] == dict(on=True, pressed="true", text="شغّال", tag=True, inAdvanced=True) and S["cmdRec"] == dict(cmd="start_record", sentence=SW.words[3].id),
         "sentence play screen: the sentence, a chip per word in order, the rule, the first word's reference": S["play"]["visible"] and S["play"]["cls"] and S["play"]["label"] == "اعمل الجملة" and S["play"]["word"] == S3.ar
-                      and S["play"]["chipText"] == [f"{i + 1}{x}" for i, x in enumerate(wd)] and S["play"]["rule"] and "نزّل إيديك لحظة بين كل كلمة والثانية" in S["play"]["ruleText"] and not S["play"]["live"] and not S["play"]["result"]
+                      and S["play"]["chipText"] == [f"{i + 1}{x}" for i, x in enumerate(wd)] and S["play"]["rule"] and "نزّل إيديك لحظة بين كل كلمة" in S["play"]["ruleText"] and not S["play"]["live"] and not S["play"]["result"]
                       and S["play"]["start"] == "ابدأ (لحد 15 ثانية)" and not S["play"]["startOff"] and S["play"]["ref"] == wd[0] and S["play"]["cur"] == [True, False, False] and S["play"]["hearts"] == 7,
         "sentence: a chip chooses the word of the reference": S["refPick"]["word"] == wd[1] and S["refPick"]["cur"] == [False, True, False],
         "sentence countdown: chips are fixed, no live badge yet": S["countdown"]["chipsOff"] and S["countdown"]["overlay"] == "3" and not S["countdown"]["live"],
@@ -778,7 +796,7 @@ def main():
                       and "جمل" in S["end"]["world"] and f"{len(SW.words)} من {len(SW.words)} جملة" in S["end"]["pts"],
         "progress: the sentences card (attempts, passed, words inside the sentences) and the sentence rows": "الكلمات جوّا الجمل" in p["progress"]["sentBody"] and f'{int(SN["word_accuracy"] * 100 + .5)}%' in p["progress"]["sentBody"] and f'نجحت {SN["passed"]}' in p["progress"]["sentBody"],
 
-        "word by word (default): the start label, the rule, the camera that is used is shown with its calibration": S["wbw"]["start"] == "ابدأ (5 ثوانٍ لكل كلمة)" and "الكلمة الجاية" in S["wbw"]["rule"] and S["wbw"]["camShown"]
+        "word by word (default): the start label, the rule, the camera that is used is shown with its calibration": S["wbw"]["start"] == "ابدأ (5 ثوانٍ لكل كلمة)" and "الكلمة الجاية" in S["wbw"]["rule"] and "ابدأ!" in S["wbw"]["rule"] and S["wbw"]["camShown"]
                       and S["wbw"]["cam"] == "الكاميرا: UGREEN Camera (1280x720) – معايَرة" and S["camHidden"] and F["idle"]["cam"] == "الكاميرا: UGREEN Camera (1280x720) – معايَرة",
         "word by word: a window per word with خلصت الكلمة; between two words 'the next word' with a short count and its reference": S["wbwWin"]["start"] == "خلصت الكلمة" and not S["wbwWin"]["startOff"] and "كلمة 1/3" in S["wbwWin"]["liveText"]
                       and S["wbwGap"]["overlay"] and S["wbwGap"]["next"] and S["wbwGap"]["number"] == "2" and S["wbwGap"]["liveText"] == "جاهز للكلمة 2/3" and S["wbwGap"]["ref"] == wd[1] and S["wbwGap"]["startOff"] and S["wbwGap"]["start"] == "استنّى الكلمة الجاية"
@@ -789,7 +807,7 @@ def main():
         "sentences: the arranged sentence after the result (display + speech only); nothing without an answer, before the result or when it is off": o["ai"]["sent"]["vis"] and "يحب الرجل الأسرة" in o["ai"]["sent"]["rows"][1] and o["ai"]["sentSpeak"] == "يحب الرجل الأسرة" and o["ai"]["sentFallback"] == 1 and o["ai"]["sentOff"] and o["ai"]["sentNotYet"],
         "speak buttons: one beside the word; it speaks the word (the Arabic voice)": o["speech"]["btnWord"] and o["speech"]["word"] == PLAY.ar,
         "speaking is forbidden in the countdown and while recording (button off, nothing spoken, the speech is cancelled)": o["speech"]["cdDisabled"] and o["speech"]["cdNothing"] and o["speech"]["recBlocked"] and o["speech"]["cancelledOnBlock"],
-        "sentences: the button speaks the whole sentence, a small button per word speaks that word, they are off while counting": o["speech"]["sentence"] == S3.ar and o["speech"]["sentShown"] and o["speech"]["sentBtns"] == [w["ar"] for w in S3.parts] and o["speech"]["sentIcons"] == len(S3.parts) and o["speech"]["sentWord"] == S3.parts[1]["ar"] and o["speech"]["sentOff"] and o["speech"]["sentOn"] and o["speech"]["sentHidden"],
+        "sentences: the button speaks the whole sentence, a small button per word speaks that word, they are off while counting": o["speech"]["sentence"] == S3.ar and o["speech"]["sentShown"] and o["speech"]["sentBtns"] == ["استمع: " + w["ar"] for w in S3.parts] and o["speech"]["sentIcons"] == len(S3.parts) and o["speech"]["oneRow"] and o["speech"]["sentWord"] == S3.parts[1]["ar"] and o["speech"]["sentOff"] and o["speech"]["sentOn"] and o["speech"]["sentHidden"],
         "no Arabic voice: the recordings of the words in order; the optional ordered text (the place for Qwen) is spoken when given": o["speech"]["noVoice"] == "files" and o["speech"]["files"] == o["speech"]["wantFiles"] and o["speech"]["qwen"] == "جملة مرتّبة",
         "auto speak: off by default, on speaks the new word and the new sentence": o["speech"]["autoOff"] and o["speech"]["autoOn"] == PRAC.ar and o["speech"]["autoSent"] == S3.ar,
         "learning page and result screen have their speak button; the setting is marked and sends set_auto_speak": o["speech"]["learnBtn"] and o["speech"]["learn"][0] == o["speech"]["learn"][1] and o["speech"]["resBtns"] == o["speech"]["resWant"] and o["speech"]["res"][0] == o["speech"]["res"][1]
