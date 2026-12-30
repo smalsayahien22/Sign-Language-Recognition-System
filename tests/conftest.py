@@ -22,3 +22,14 @@ def synth(tmp_path_factory):
     info = make_dataset(d)
     info["ckpt"] = make_random_checkpoint(d / "ckpt.pt", info["classes"])
     return info
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """No test (and no CI run) talks to a network or to an Ollama on the machine: the only function that opens a connection is replaced.
+    A test that needs the answer of the language model uses a fake (tests/test_game_ordering.py)."""
+    from game import ordering
+
+    def blocked(req, timeout=None):
+        raise RuntimeError("no network in the tests")
+    monkeypatch.setattr(ordering, "_urlopen", blocked)

@@ -1,0 +1,258 @@
+"""The optional arrangement of the sentence by a local language model (ordering.py): the check of the answer, the client with a FAKE Ollama,
+the engine (never asks while the player records, never changes the evaluation). No network: conftest.py blocks it."""
+import os
+import threading
+import time
+
+import pytest
+
+from game import ordering as od
+from game import settings as gset
+
+A, V, B = "أب", "يفتح", "باب"
+
+
+class FakeOllama:
+    """Replaces the http function of the Orderer: records every request, answers like /api/generate and /api/tags."""
+    def __init__(self, answer="يفتح الأب الباب", models=("qwen3:1.7b",), delay=0.0, fail=None):
+        self.answer, self.models, self.delay, self.fail, self.calls = answer, list(models), delay, fail, []
+        self.lock = threading.Lock()
+
+    def __call__(self, method, url, payload, timeout):
+        with self.lock:
+            self.calls.append((method, url, payload, timeout))
+        if self.fail:
+            raise self.fail
+        if url.endswith("/api/tags"):
+            return dict(models=[dict(name=m, model=m) for m in self.models])
+        time.sleep(self.delay)
+        return dict(response=self.answer(payload) if callable(self.answer) else self.answer, done=True)
+
+    def generates(self):
+        return [c for c in self.calls if c[1].endswith("/api/generate")]
+
+
+def wait_for(cond, seconds=3.0):
+    t = time.monotonic()
+    while time.monotonic() - t < seconds:
+        if cond():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+# ----------------------------------------------------------------------------- the check of the answer
+@pytest.mark.parametrize("words,answer", [
+    ([A, V, B], "يفتح الأب الباب"),                                        # the four sentences of the first try with the model
+    (["رضيع", "ينام"], "ينام الرضيع"),
+    (["صديق", "يقفل", "شباك"], "يقفل الصديق الشباك"),
+    (["رجل", "يدخل", "غرفة"], "يدخل الرجل الغرفة"),
+    (["أم", "يدخل", "غرفة"], "تدخل الأم الغرفة"),                           # the verb turned feminine ي -> ت
+    (["رجل", "يدخل", "بيت"], "يدخل الرجل إلى البيت"),                        # a word of the small list
+    (["رجل", "يدخل", "بيت"], "يدخل الرجل في البيت."),                        # a full stop at the end is dropped
+    (["رجل", "يذهب", "بيت"], "يذهب الرجل للبيت"),                           # ل + ال joined
+    (["رجل", "يسكن", "بيت"], "يسكن الرجل بالبيت"),   # ب joined
+    (["أب", "يبني", "بيت"], "يبني الأب بيتاً"),                             # the tanween
+    (["جار", "كريم"], "الجار كريم"),
+    (["السلام عليكم", "جار"], "السلام عليكم الجار"),                        # a sign of two words
+    ([A, V, B], "<think>أفكر</think>يفتح الأب الباب"),                      # a thinking block is dropped, not trusted
+    ([A, V, B], "يَفْتَحُ الأَبُ البَابَ"),   # the vowel marks do not matter
+])
+def test_a_correct_arrangement_passes_the_check(words, answer):
+    text, why = od.validate(words, answer)
+    assert text is not None and why == ""
+
+
+@pytest.mark.parametrize("words,answer,reason", [
+    ([A, V, B], "يفتح الأب الباب الكبير", "new words"),                      # an added adjective
+    ([A, V, B], "يفتح الأب الباب والنافذة", "new words"),                    # an added noun
+    ([A, V, B], "يفتح الأب", "is not in the sentence"),                    # a sign is missing
+    ([A, V, B], "يفتح أخي الباب", "is not in the sentence"),               # a sign was replaced
+    ([A, V, B], "يفتح الأب الباب\nيفتح الأب الباب", "more than one line"),
+    ([A, V, B], "Father opens the door", "Arabic"),
+    ([A, V, B], "يفتح الأب الباب 2", "Arabic"),
+    ([A, V, B], "", "empty"),
+    ([A, V, B], None, "empty"),
+    (["السلام عليكم", "جار"], "السلام عليكم يا جار", "new words"),
+    (["أب", "يأكل"], "يأكل أبي", "is not in the sentence"),                # a pronoun is not a form of the sign
+])
+def test_an_invented_or_broken_answer_fails_the_check(words, answer, reason):
+    text, why = od.validate(words, answer)
+    assert text is None and reason in why
+
+
+# ----------------------------------------------------------------------------- the client
+def test_the_request_has_the_prompt_think_false_temperature_0_keep_alive_and_a_time_limit():
+    f = FakeOllama()
+    o = od.Orderer(http=f, timeout=8.0, keep_alive="30m")
+    r = o.order([A, V, B])
+    assert r.status == "ok" and r.text == "يفتح الأب الباب" and r.reason == ""
+    (m, url, p, timeout), = f.generates()
+    assert m == "POST" and url == "http://localhost:11434/api/generate" and timeout == 8.0
+    assert p["model"] == "qwen3:1.7b" and p["think"] is False and p["stream"] is False and p["keep_alive"] == "30m" and p["options"]["temperature"] == 0
+    assert p["prompt"].startswith("حوّل كلمات لغة الإشارة إلى جملة عربية فصحى صحيحة") and p["prompt"].endswith("الكلمات: أب + يفتح + باب ->")
+    assert "ولد + يأكل -> يأكل الولد" in p["prompt"] and "أم + تدخل + غرفة -> تدخل الأم الغرفة" in p["prompt"]
+
+
+def test_an_answer_that_repeats_the_question_is_checked_after_the_last_arrow():
+    # why: qwen3:1.7b often answers "أب + يأكل -> يأكل الأب"; the sentence after the arrow is what is checked (the check itself is not relaxed)
+    r = od.Orderer(http=FakeOllama(answer="أب + يأكل -> يأكل الأب")).order(["أب", "يأكل"])
+    assert r.status == "ok" and r.text == "يأكل الأب"
+    assert od.Orderer(http=FakeOllama(answer="أب + يأكل -> يأكل الأب الكبير")).order(["أب", "يأكل"]).status == "fallback"
+
+
+@pytest.mark.parametrize("answer,why", [("يفتح الأب الباب الكبير", "new words"), ("", "empty"), ("شيء غريب\nسطر ثاني", "more than one line")])
+def test_a_failed_check_gives_back_the_signs_without_an_error(answer, why):
+    r = od.Orderer(http=FakeOllama(answer=answer)).order([A, V, B])
+    assert r.status == "fallback" and r.text == "" and r.words == [A, V, B] and why in r.reason
+
+
+@pytest.mark.parametrize("exc", [TimeoutError("slow"), ConnectionRefusedError("Ollama is not running"), OSError("x"), ValueError("bad json")])
+def test_ollama_not_running_or_too_slow_gives_back_the_signs_and_never_raises(exc):
+    r = od.Orderer(http=FakeOllama(fail=exc)).order([A, V, B])
+    assert r.status == "fallback" and r.reason.startswith("no answer") and r.text == ""
+
+
+def test_one_sign_needs_no_model_and_nothing_to_arrange_gives_nothing():
+    f = FakeOllama()
+    o = od.Orderer(http=f)
+    assert o.order(["جار"]).status == "single" and o.order(["جار"]).text == "جار" and o.order([]).status == "fallback" and not f.calls
+
+
+def test_available_means_ollama_answers_and_has_the_model():
+    assert od.Orderer(http=FakeOllama()).check_available() is True
+    assert od.Orderer(http=FakeOllama(models=("llama3:8b",))).check_available() is False             # running, but without the model
+    assert od.Orderer(http=FakeOllama(fail=ConnectionRefusedError())).check_available() is False     # not running
+    o = od.Orderer()                                                                                     # the real client: the tests cannot reach a network
+    assert o.check_available() is False and o.order([A, V, B]).status == "fallback"
+
+
+def test_the_request_runs_in_the_background_and_is_asked_once():
+    f = FakeOllama(delay=0.15)
+    o = od.Orderer(http=f)
+    t0 = time.monotonic()
+    o.request([A, V, B]); o.request([A, V, B])
+    assert time.monotonic() - t0 < 0.1 and o.peek([A, V, B]) is None and o.pending([A, V, B])      # the caller is not blocked
+    assert wait_for(lambda: o.peek([A, V, B]) is not None)
+    assert o.peek([A, V, B]).text == "يفتح الأب الباب" and len(f.generates()) == 1
+    o.request([A, V, B])
+    assert len(f.generates()) == 1                                                                       # the answer is remembered
+
+
+def test_an_answer_ollama_was_not_there_is_asked_again_after_a_while():
+    f = FakeOllama(fail=ConnectionRefusedError())
+    o = od.Orderer(http=f, retry_after=0.05)
+    o.request([A, V, B])
+    assert wait_for(lambda: o.peek([A, V, B]) is not None) and o.peek([A, V, B]).status == "fallback"
+    f.fail = None
+    time.sleep(0.08)
+    assert o.peek([A, V, B]) is None                                                                     # too old: not trusted
+    o.request([A, V, B])
+    assert wait_for(lambda: o.peek([A, V, B]) is not None and o.peek([A, V, B]).status == "ok")
+
+
+def test_the_warmup_loads_the_model_in_the_background_only_when_it_is_there():
+    f = FakeOllama()
+    o = od.Orderer(http=f)
+    o.warmup()
+    assert wait_for(lambda: o.warmed) and f.generates()[0][2]["keep_alive"] == "30m"
+    g = FakeOllama(fail=ConnectionRefusedError())
+    p = od.Orderer(http=g)
+    p.warmup()
+    time.sleep(0.1)
+    assert not p.warmed and not g.generates()
+
+
+@pytest.mark.skipif(os.environ.get("OLLAMA_LIVE") != "1", reason="set OLLAMA_LIVE=1 on a computer with Ollama and qwen3:1.7b (never in the CI)")
+def test_live_ollama(monkeypatch):
+    # the real model, by hand: OLLAMA_LIVE=1 pytest tests/test_game_ordering.py -k live (the conftest network block is lifted for this one test)
+    import urllib.request
+    monkeypatch.setattr(od, "_urlopen", urllib.request.urlopen)
+    o = od.Orderer()
+    if not o.check_available():
+        pytest.skip("Ollama or the model is not there")
+    assert o.order([A, V, B]).status in ("ok", "fallback")
+
+
+# ----------------------------------------------------------------------------- the setting and the engine
+def test_the_ai_order_setting_is_off_by_default_and_saved(tmp_path):
+    f = tmp_path / "s.json"
+    s = gset.SettingsStore(f)
+    assert s.ai_order is False
+    s.set_ai_order(True)
+    assert gset.SettingsStore(f).ai_order is True
+    with pytest.raises(ValueError):
+        s.set_ai_order("yes")
+
+
+def _engine(tmp_path, fake, enabled=True):
+    from test_game_sentences import engine
+    e = engine(tmp_path)
+    e.settings = gset.SettingsStore(tmp_path / "settings.json")
+    e.orderer = od.Orderer(http=fake)
+    if enabled:
+        e.set_ai_order(True)
+    return e
+
+
+def test_the_free_translation_arranges_the_sentence_only_when_it_is_stopped(tmp_path):
+    fake = FakeOllama(answer=lambda p: "يفتح الأب الباب")
+    e = _engine(tmp_path, fake)
+    fake.calls.clear()
+    e.free_text.words = [dict(id=i, prob=0.9, alts=[(i, 0.9)], manual=False) for i in ("0195", "0169", "0302")]
+    e.free = dict(stage="running", time_left=0.0)                                                   # the free translation listens: nothing is asked
+    d = e._free_dict()
+    assert d["active"] and d["ordered"]["status"] == "pending" and not fake.generates()
+    e.free = None                                                                    # stopped: it is asked, in the background
+    d = e._free_dict()
+    assert d["ordered"]["status"] == "pending" and d["ordered"]["signs"] == "أب + يفتح + باب"
+    assert wait_for(lambda: e._free_dict()["ordered"]["status"] == "ok")
+    o = e._free_dict()["ordered"]
+    assert o["text"] == "يفتح الأب الباب" and len(fake.generates()) == 1
+    e.free_text.undo()                                                               # another list of words = another question
+    assert e._free_dict()["ordered"]["signs"] == "أب + يفتح"
+
+
+def test_with_the_setting_off_or_ollama_missing_the_page_gets_no_error_and_no_request(tmp_path):
+    fake = FakeOllama()
+    e = _engine(tmp_path, fake, enabled=False)
+    e.free_text.words = [dict(id=i, prob=0.9, alts=[(i, 0.9)], manual=False) for i in ("0195", "0169")]
+    assert e._free_dict()["ordered"] is None and not fake.generates()                # off: not asked
+    e.set_ai_order(True)
+    e.orderer.available = False                                                      # Ollama missing
+    fake.calls.clear()
+    assert e._free_dict()["ordered"]["status"] == "unavailable" and not fake.generates()
+    assert e._ai_state()["available"] is False and e._ai_state()["enabled"] is True
+
+
+def test_the_arranged_sentence_of_a_sentence_attempt_comes_after_the_result_and_never_changes_the_evaluation(tmp_path):
+    fake = FakeOllama(answer="يحب الرجل الأسرة")
+    e = _engine(tmp_path, fake)
+    fake.calls.clear()
+    item = next(x for x in e.sentence_world.words if x.id == "s06")
+    detail = dict(n=3, n_ok=3)
+    rd = dict(success=True, stars=3, points=120, sentence=detail, target=dict(id="s06", ar=item.ar, en=item.en))
+    e.last_result = rd
+    for phase in ("countdown", "recording", "evaluating", "idle"):                    # while the player works: nothing is asked
+        e.phase = phase
+        assert e._sentence_ordered() is None
+    assert not fake.generates()
+    e.phase = "result"
+    assert e._sentence_ordered()["status"] == "pending"
+    assert wait_for(lambda: (e._sentence_ordered() or {}).get("status") == "ok")
+    v = e._sentence_ordered()
+    assert v["text"] == "يحب الرجل الأسرة" and v["signs"] == "رجل + يحب + أسرة" and v["id"] == "s06"
+    assert e.last_result is rd and rd["success"] and rd["stars"] == 3 and rd["points"] == 120 and rd["sentence"] is detail      # untouched
+    e.last_result = dict(rd, invalid=True)
+    assert e._sentence_ordered() is None                                              # an error result has nothing to arrange
+
+
+def test_the_command_switches_the_feature_and_the_state_tells_the_page(tmp_path):
+    fake = FakeOllama()
+    e = _engine(tmp_path, fake, enabled=False)
+    assert e._ai_state()["enabled"] is False
+    assert e.handle(dict(cmd="set_ai_order", on=True)) is None and e._ai_state()["enabled"] is True and gset.SettingsStore(tmp_path / "settings.json").ai_order is True
+    assert e.handle(dict(cmd="set_ai_order", on="yes"))["type"] == "error"
+    e.handle(dict(cmd="set_ai_order", on=False))
+    assert e._ai_state()["enabled"] is False
+    assert wait_for(lambda: any(c[1].endswith("/api/generate") or c[1].endswith("/api/tags") for c in fake.calls))      # switching on loaded the model / checked Ollama

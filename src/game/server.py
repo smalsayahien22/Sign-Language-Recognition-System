@@ -45,7 +45,7 @@ import live_demo as ld  # noqa: E402
 import prepare_data as pp  # noqa: E402
 import sign_logic as sl  # noqa: E402
 from game import calibration as cal, camera_quality as cq, cameras as cams, logic, readiness, variants  # noqa: E402
-from game import profiles as prof, sentences as sent, settings as gset, stats as gstats  # noqa: E402
+from game import ordering, profiles as prof, sentences as sent, settings as gset, stats as gstats  # noqa: E402
 
 ROOT = HERE.parent.parent
 DEFAULT_CHECKPOINT = ROOT / "outputs" / "runs" / "final_all_persons_cnn_transformer_noflip_n23" / "best.pt"
@@ -64,7 +64,7 @@ class Engine:
     profiles, profile, hand_cli = None, None, None            # the player profiles (profiles.py); None = single player without profiles
     sentence_world, free, free_text, record_dir = None, None, None, None      # the sentences world (sentences.py), the free translation session and its text
     settings, log_path, sentence_mode_override = None, None, None
-    auto_speak_now = False
+    auto_speak_now, ai_order_now, orderer = False, False, None          # the optional sentence arrangement (ordering.py); orderer None = no such feature
 
     def __init__(self, checkpoint=DEFAULT_CHECKPOINT, cfg=None, camera=None, video=None, dominant_hand=None,
                  progress_path=None, names_path=None, preview_width=None, attempts_dir=DEFAULT_ATTEMPTS, reference=None,
@@ -87,6 +87,9 @@ class Engine:
         self.camera_cli, self.video = camera, video                           # camera: None = automatic, int = index, str = (part of) a name
         self.cameras, self.camera_sel, self.camera_reason, self.camera_missing, self._reopen = [], None, "", None, False
         self.settings = gset.SettingsStore(settings_path)
+        oc = self.cfg.sentences.get("ordering") or {}
+        self.orderer = ordering.Orderer(url=oc.get("url", ordering.DEFAULT_URL), model=oc.get("model", ordering.DEFAULT_MODEL),
+                                        timeout=oc.get("timeout_seconds", 8.0), keep_alive=oc.get("keep_alive", "30m"))
         self.preview = preview or self.settings.preview                      # what the player sees: "mirror" | "normal" (display only)
         # the frame is flipped before MediaPipe when exactly one of cli_flip / cal_flip is true. cal_flip = the camera calibration (a normal camera is flipped: the
         # picture of the dataset is a mirror picture, and there its signers' moving hand is on the right half). cli_flip = an EXTRA flip for a LEFT-handed player:
@@ -154,6 +157,8 @@ class Engine:
                     self.set_sentence_mode(msg.get("mode"))
                 elif cmd == "set_auto_speak":
                     self.set_auto_speak(msg.get("on"))
+                elif cmd == "set_ai_order":
+                    self.set_ai_order(msg.get("on"))
                 elif cmd == "finish_attempt":
                     self.finish_attempt()
                 elif cmd == "start_record":
@@ -487,6 +492,54 @@ class Engine:
         if self.settings is not None:
             self.settings.set_auto_speak(on)
 
+    def set_ai_order(self, on):
+        """The setting "ترتيب الجملة بالذكاء الاصطناعي" (off by default, saved). Switching it on loads the model in the background."""
+        if not isinstance(on, bool):
+            raise ValueError("ai_order must be true or false")
+        self.ai_order_now = on
+        if self.settings is not None:
+            self.settings.set_ai_order(on)
+        if on and self.orderer is not None:
+            self.orderer.refresh_available(force=True)
+            self.orderer.warmup()
+
+    def _ai_enabled(self):
+        return self.orderer is not None and (self.ai_order_now if self.settings is None else self.settings.ai_order)
+
+    def _ai_state(self):
+        o = self.orderer
+        if o is None:
+            return dict(enabled=False, available=False, model="")
+        o.refresh_available()                                               # in the background, at most every few seconds
+        return dict(enabled=self._ai_enabled(), available=o.available, model=o.model)
+
+    def _order_view(self, words, allowed):
+        """What the page shows for the arrangement of these Arabic words: None (feature off / nothing to arrange) or
+        dict(status: pending | ok | single | fallback | unavailable, signs, text). A request is made only when `allowed` (never while the player records)."""
+        if not self._ai_enabled() or not words:
+            return None
+        o = self.orderer
+        signs = " + ".join(words)
+        r = o.peek(words)
+        if r is not None:
+            return dict(status=r.status, signs=signs, text=r.text, ms=r.ms)
+        if o.available is False:
+            if allowed:
+                o.refresh_available()
+            return dict(status="unavailable", signs=signs, text="")
+        if allowed:
+            o.request(words)
+        return dict(status="pending", signs=signs, text="")
+
+    def _sentence_ordered(self):
+        """The arranged sentence of the sentence the player just tried (shown and spoken after the result; the evaluation never depends on it)."""
+        rd = self.last_result
+        if self.phase != "result" or not rd or rd.get("invalid") or not rd.get("sentence") or not rd.get("target"):
+            return None
+        item = next((x for x in self.sentence_world.words if x.id == rd["target"].get("id")), None) if self.sentence_world is not None else None
+        v = self._order_view([p["ar"] for p in item.parts], True) if item is not None else None
+        return None if v is None else dict(v, id=item.id)
+
     def _auto_speak(self):
         return self.auto_speak_now if self.settings is None else self.settings.auto_speak
 
@@ -526,7 +579,8 @@ class Engine:
                         preview=self.preview, ref_flip=self.reference_flip(), calibration=self._calibration_dict(), camera_profile=self._profile_dict(),
                         camera_name=self.info.get("camera_name", ""), camera_list=self._camera_list(), camera_reason=self.camera_reason, camera_missing=self.camera_missing,
                         profile=self._profile_tag(public=True), profiles_enabled=self.profiles is not None,
-                        sentence_live=self._sentence_live(), free=self._free_dict(), sentence_mode=self._sentence_mode(), auto_speak=self._auto_speak())
+                        sentence_live=self._sentence_live(), free=self._free_dict(), sentence_mode=self._sentence_mode(), auto_speak=self._auto_speak(),
+                        ai_order=self._ai_state(), sentence_ordered=self._sentence_ordered())
 
     def _calibration_dict(self):
         show = self.calib_active or (self.calib is not None and time.monotonic() < self.calib_show_until)
@@ -1027,8 +1081,10 @@ class Engine:
         if ft is None:
             return None
         seg = fs.get("seg") if fs else None
-        return dict(ft.to_dict(self.names), active=fs is not None, stage=fs["stage"] if fs else "off", time_left=round(max(fs["time_left"], 0.0), 2) if fs else 0.0,
-                    recording=bool(seg is not None and seg.recording))
+        d = ft.to_dict(self.names)
+        return dict(d, active=fs is not None, stage=fs["stage"] if fs else "off", time_left=round(max(fs["time_left"], 0.0), 2) if fs else 0.0,
+                    recording=bool(seg is not None and seg.recording),
+                    ordered=self._order_view([w["ar"] for w in d["words"]], fs is None))      # asked only when the free translation is stopped (never while it listens)
 
     def _advance_free(self, ts, fr):
         fs, cfg = self.free, self.cfg
@@ -1070,6 +1126,10 @@ class Engine:
 
     # ------------------------------------------------------------------ camera loop
     def start(self):
+        if self.orderer is not None:                                       # the optional AI arrangement: is Ollama there, and load the model when it is switched on
+            self.orderer.refresh_available(force=True)
+            if self._ai_enabled():
+                self.orderer.warmup()
         self._stop = False
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()

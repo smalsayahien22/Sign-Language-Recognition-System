@@ -52,6 +52,15 @@
       <span id="voice-note" class="set-note"></span>
     </div>
     <div class="set-row">
+      <span class="set-label">ترتيب الجملة بالذكاء الاصطناعي</span>
+      <div class="seg">
+        <button id="ai-on" class="btn3d seg-btn">مفعّل</button>
+        <button id="ai-off" class="btn3d seg-btn">مطفي</button>
+      </div>
+      <span id="ai-note" class="set-note"></span>
+      <span class="set-note">اختياري. بيحوّل الإشارات (أب + يفتح + باب) لجملة (يفتح الأب الباب) بموديل صغير على جهازك (Ollama). بنعرضها ونحكيها بس، والتقييم ما بيتغيّر. ما في طلب أثناء التسجيل. إذا مش متوفر، بتشتغل اللعبة عادي بالإشارات.</span>
+    </div>
+    <div class="set-row">
       <span class="set-label">معايرة الكاميرا</span>
       <span id="cal-status" class="set-status"></span>
       <button id="recal" class="btn3d btn-secondary small-btn">أعد المعايرة</button>
@@ -222,6 +231,7 @@
         <div id="sent-cam" class="cam-name" hidden></div>
         <div id="notice" class="notice" hidden></div>
         <div id="sent-result" class="sent-result" hidden></div>
+        <div id="sent-ordered" class="order-box" aria-live="polite" hidden></div>
         <div class="action-row">
           <span id="diag" class="diag-line" hidden></span>
           <div id="practice-nav" class="practice-nav" hidden>
@@ -293,6 +303,7 @@
       <div class="prog-card free-card">
         <h2>الجملة</h2>
         <div id="free-text" class="free-text" aria-live="polite"></div>
+        <div id="free-order" class="order-box" aria-live="polite" hidden></div>
         <div id="free-pending" class="free-pending" hidden></div>
         <div id="free-alts" class="free-alts" hidden></div>
       </div>

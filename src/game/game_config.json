@@ -84,6 +84,7 @@
     "pass_fraction": 0.5,
     "bonus_points": 30,
     "free_min_conf": 0.5,
+    "ordering": {"url": "http://localhost:11434", "model": "qwen3:1.7b", "timeout_seconds": 8.0, "keep_alive": "30m"},
     "list": [
       {"id": "s01", "words": ["0290", "0292"], "en": "Greeting, neighbor"},
       {"id": "s02", "words": ["0290", "0294"], "en": "Greeting, friend"},

@@ -531,6 +531,33 @@ setTimeout(() => {
         tick(base({ round: null, auto_speak: false })); K.setOff = [$('as-on').classList.contains('on'), $('as-off').classList.contains('on')];
         $('as-on').click(); $('as-off').click(); K.cmds = sentCmds().filter((m) => m.cmd === 'set_auto_speak');
         out.speech = K;
+        // --- the optional arrangement of the sentence by the local language model: the setting, the two lines of the free translation, the sentence after a result
+        const A = {};
+        const AI = (o) => ({ enabled: true, available: true, model: 'qwen3:1.7b', ...o });
+        tick(base({ round: null, ai_order: AI({}) })); A.on = [$('ai-on').classList.contains('on'), $('ai-off').classList.contains('on')]; A.noteOn = txt('ai-note');
+        tick(base({ round: null, ai_order: AI({ enabled: false, available: false }) })); A.off = [$('ai-on').classList.contains('on'), $('ai-off').classList.contains('on')]; A.noteOff = txt('ai-note');
+        $('ai-on').click(); $('ai-off').click(); A.cmds = sentCmds().filter((m) => m.cmd === 'set_ai_order');
+        const FW = FREE_W.map((w) => ({ id: w.id, ar: w.ar }));
+        tick(fstate({ words: FREE_W, text: 'أب يفتح', ordered: { status: 'ok', signs: 'أب + يفتح', text: 'يفتح الأب' } })); $('go-free').click(); await wait(30);
+        tick(fstate({ words: FREE_W, text: 'أب يفتح', ordered: { status: 'ok', signs: 'أب + يفتح', text: 'يفتح الأب' } }));
+        A.free = { vis: vis('free-order'), rows: [...$('free-order').querySelectorAll('.order-row')].map((r) => r.textContent.replace(/\s+/g, ' ').trim()), btn: !!$('free-order').querySelector('.order-speak') };
+        $('free-speak').click(); A.freeSpeak = lastSpoke();
+        $('free-order').querySelector('.order-speak').click(); A.freeSpeak2 = lastSpoke();
+        tick(fstate({ words: FREE_W, text: 'أب يفتح', ordered: { status: 'pending', signs: 'أب + يفتح', text: '' } })); A.pending = txt('free-order');
+        tick(fstate({ words: FREE_W, text: 'أب يفتح', ordered: { status: 'fallback', signs: 'أب + يفتح', text: '' } })); A.fallback = { rows: $('free-order').querySelectorAll('.order-row').length, btn: !!$('free-order').querySelector('.order-speak'), text: txt('free-order') };
+        tick(fstate({ words: FREE_W, text: 'أب يفتح', ordered: { status: 'unavailable', signs: 'أب + يفتح', text: '' } })); A.unavail = $('free-order').querySelectorAll('.order-row').length;
+        const n2 = spoke.length; $('free-speak').click(); A.fallbackSpeak = spoke[spoke.length - 1];                      // no arranged text: the signs in their order
+        tick(fstate({ words: FREE_W, text: 'أب يفتح' })); A.none = !vis('free-order');
+        tick(fstate({ active: true, stage: 'running', recording: true, words: FREE_W, text: 'أب يفتح', ordered: { status: 'ok', signs: 'أب + يفتح', text: 'يفتح الأب' } })); A.whileListening = !vis('free-order');
+        tick(fstate({ words: FREE_W, text: 'أب يفتح', ordered: { status: 'ok', signs: 'أب + يفتح', text: 'يفتح الأب' } })); $('free-back').click();
+        const SO = (o) => ({ id: '__S_ID__', status: 'ok', signs: 'رجل + يحب + أسرة', text: 'يحب الرجل الأسرة', ...o });
+        tick(sbase({ phase: 'result', sentence_ordered: SO({}) })); showResult(sres([true, true, false])); tick(sbase({ phase: 'result', sentence_ordered: SO({}) }));
+        A.sent = { vis: vis('sent-ordered'), rows: [...$('sent-ordered').querySelectorAll('.order-row')].map((r) => r.textContent.replace(/\s+/g, ' ').trim()) };
+        $('sent-ordered').querySelector('.order-speak').click(); A.sentSpeak = lastSpoke();
+        tick(sbase({ phase: 'result', sentence_ordered: SO({ status: 'fallback', text: '' }) })); A.sentFallback = $('sent-ordered').querySelectorAll('.order-row').length;
+        tick(sbase({ phase: 'result' })); A.sentOff = !vis('sent-ordered');
+        tick(sbase({ phase: 'idle', sentence_ordered: SO({}) })); A.sentNotYet = !vis('sent-ordered');
+        out.ai = A;
         out.sentences = S; out.free = F;
         out.profiles = P;
         document.body.insertAdjacentHTML('beforeend', '<pre id="out">' + JSON.stringify(out) + '</pre>');
@@ -559,6 +586,9 @@ SCREENS = {
     "progress": "loadProfiles().then(() => { tick(base({ round: null })); $('go-progress').click(); });",
     "settings": "tick(base({ round: null })); $('gear').click();",
     "speak_settings": "tick(base({ round: null, auto_speak: true })); $('gear').click();",
+    "ai_settings": "tick(base({ round: null, ai_order: { enabled: true, available: true, model: 'qwen3:1.7b' } })); $('gear').click();",
+    "free_ordered": "tick(fstate({ words: FREE_W, text: 'أب يفتح', ordered: { status: 'ok', signs: 'أب + يفتح', text: 'يفتح الأب' }, ...{} })); $('go-free').click(); $('free-cam').src = 'data:image/jpeg;base64,' + window.__cam; setTimeout(() => tick(fstate({ words: FREE_W, text: 'أب يفتح', ordered: { status: 'ok', signs: 'أب + يفتح', text: 'يفتح الأب' } })), 100);",
+    "sentence_ordered": "const SOK = { id: '__S_ID__', status: 'ok', signs: 'رجل + يحب + أسرة', text: 'يحب الرجل الأسرة' }; tick(sbase({ phase: 'result', sentence_ordered: SOK })); showResult(sres([true, true, true])); tick(sbase({ phase: 'result', sentence_ordered: SOK })); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(8); drawRefButtons(); }, 500);",
     "calibration": "tick(base({ round: null, calibration: { show: true, active: true, stage: 'holding', progress: 0.5, message: 'ممتاز، خلّيها فوق…' } }));",
     "confirm": "loadProfiles().then(() => { tick(base({ round: null })); openWho(); document.querySelectorAll('.who-card')[1].querySelectorAll('.icon-btn')[1].click(); });",
     "play_recording": "tick(base({ phase: 'recording', time_left: 3.0 }));",
@@ -619,7 +649,7 @@ def screenshots(edge):
             f = Path(d) / "s.html"
             f.write_text(page(tests, mocks(rich=name.startswith("ref_") or name.startswith("sentence") or name in ("learn", "practice"))), encoding="utf-8")
             out = SHOTS / f"{name}.png"
-            run_edge(edge, ["--headless", "--disable-gpu", f"--user-data-dir={d}/profile", "--hide-scrollbars", f"--window-size=1280,{1500 if name == 'progress' else 860}",
+            run_edge(edge, ["--headless", "--disable-gpu", f"--user-data-dir={d}/profile", "--hide-scrollbars", f"--window-size=1280,{1500 if name in ('progress', 'sentence_ordered') else 860}",
                             "--virtual-time-budget=6000" if name == "result" else "--virtual-time-budget=2500", f"--screenshot={out}", f.as_uri()])
         print("screenshot:", out.name, out.exists())
 
@@ -753,6 +783,10 @@ def main():
         "word by word: a window per word with خلصت الكلمة; between two words 'the next word' with a short count and its reference": S["wbwWin"]["start"] == "خلصت الكلمة" and not S["wbwWin"]["startOff"] and "كلمة 1/3" in S["wbwWin"]["liveText"]
                       and S["wbwGap"]["overlay"] and S["wbwGap"]["next"] and S["wbwGap"]["number"] == "2" and S["wbwGap"]["liveText"] == "جاهز للكلمة 2/3" and S["wbwGap"]["ref"] == wd[1] and S["wbwGap"]["startOff"] and S["wbwGap"]["start"] == "استنّى الكلمة الجاية"
                       and S["wbwGap"]["chips"] == ["done", "cur", ""] and S["wbwGo"]["overlay"] == "ابدأ!" and S["wbwGo"]["start"] == "خلصت الكلمة" and not S["wbwGo"]["startOff"],
+        "AI arrangement setting: on / off marked, 'غير متوفر' when Ollama is not there, it sends the command": o["ai"]["on"] == [True, False] and o["ai"]["noteOn"] == "متوفر (qwen3:1.7b)" and o["ai"]["off"] == [False, True] and o["ai"]["noteOff"] == "غير متوفر" and o["ai"]["cmds"] == [{"cmd": "set_ai_order", "on": True}, {"cmd": "set_ai_order", "on": False}],
+        "free translation: two lines (the signs, the sentence), the button speaks the arranged sentence": o["ai"]["free"]["vis"] and o["ai"]["free"]["rows"][0].startswith("الإشارات:") and "أب + يفتح" in o["ai"]["free"]["rows"][0] and o["ai"]["free"]["rows"][1].startswith("الجملة:") and "يفتح الأب" in o["ai"]["free"]["rows"][1] and o["ai"]["free"]["btn"] and o["ai"]["freeSpeak"] == "يفتح الأب" and o["ai"]["freeSpeak2"] == "يفتح الأب",
+        "free translation: pending says so; no answer / not available = the signs only (no error, no second line), the speak button says the signs in order": "عم نرتّب" in o["ai"]["pending"] and o["ai"]["fallback"]["rows"] == 1 and not o["ai"]["fallback"]["btn"] and o["ai"]["unavail"] == 1 and o["ai"]["fallbackSpeak"] == "أب يفتح" and o["ai"]["none"] and o["ai"]["whileListening"],
+        "sentences: the arranged sentence after the result (display + speech only); nothing without an answer, before the result or when it is off": o["ai"]["sent"]["vis"] and "يحب الرجل الأسرة" in o["ai"]["sent"]["rows"][1] and o["ai"]["sentSpeak"] == "يحب الرجل الأسرة" and o["ai"]["sentFallback"] == 1 and o["ai"]["sentOff"] and o["ai"]["sentNotYet"],
         "speak buttons: one beside the word; it speaks the word (the Arabic voice)": o["speech"]["btnWord"] and o["speech"]["word"] == PLAY.ar,
         "speaking is forbidden in the countdown and while recording (button off, nothing spoken, the speech is cancelled)": o["speech"]["cdDisabled"] and o["speech"]["cdNothing"] and o["speech"]["recBlocked"] and o["speech"]["cancelledOnBlock"],
         "sentences: the button speaks the whole sentence, a small button per word speaks that word, they are off while counting": o["speech"]["sentence"] == S3.ar and o["speech"]["sentShown"] and o["speech"]["sentBtns"] == [w["ar"] for w in S3.parts] and o["speech"]["sentIcons"] == len(S3.parts) and o["speech"]["sentWord"] == S3.parts[1]["ar"] and o["speech"]["sentOff"] and o["speech"]["sentOn"] and o["speech"]["sentHidden"],

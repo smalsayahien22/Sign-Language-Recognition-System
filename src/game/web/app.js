@@ -221,7 +221,7 @@ function render(s) {
   drawSettings(s);
   const r = s.round;
   if (!r) {
-    $("sent-cam").hidden = true; $("sent-speak").hidden = true; prev.spKey = null; prev.autoKey = null; sentRefFor = null;
+    $("sent-cam").hidden = true; $("sent-speak").hidden = true; $("sent-ordered").hidden = true; prev.spKey = null; prev.autoKey = null; sentRefFor = null;
     clearTimeout(endTimer); endTimer = null; endShown = false; prev.word = null; prev.hearts = null; prev.roundKey = null;
     if (view === "play" || view === "result") {
       view = backTo;
@@ -319,6 +319,9 @@ function drawSettings(s) {
   $("preview-toggle").textContent = "العرض: " + (mirror ? "مرآة" : "عادي");
   $("pv-mirror").classList.toggle("on", mirror); $("pv-normal").classList.toggle("on", !mirror);
   $("as-on").classList.toggle("on", !!s.auto_speak); $("as-off").classList.toggle("on", !s.auto_speak);
+  const ai = s.ai_order || { enabled: false, available: false, model: "" };
+  $("ai-on").classList.toggle("on", !!ai.enabled); $("ai-off").classList.toggle("on", !ai.enabled);
+  $("ai-note").textContent = ai.available === null ? "عم نفحص Ollama…" : ai.available ? `متوفر (${ai.model})` : "غير متوفر";
   const wbw = s.sentence_mode !== "continuous";
   $("sm-word").classList.toggle("on", wbw); $("sm-cont").classList.toggle("on", !wbw);
   const p = s.camera_profile || {};
@@ -363,6 +366,8 @@ $("cam-refresh").onclick = () => send({ cmd: "refresh_cameras" });
 $("preview-toggle").onclick = () => send({ cmd: "set_preview", mode: lastState && lastState.preview === "normal" ? "mirror" : "normal" });
 $("as-on").onclick = () => send({ cmd: "set_auto_speak", on: true });
 $("as-off").onclick = () => send({ cmd: "set_auto_speak", on: false });
+$("ai-on").onclick = () => send({ cmd: "set_ai_order", on: true });
+$("ai-off").onclick = () => send({ cmd: "set_ai_order", on: false });
 $("sm-word").onclick = () => send({ cmd: "set_sentence_mode", mode: "word_by_word" });
 $("sm-cont").onclick = () => send({ cmd: "set_sentence_mode", mode: "continuous" });
 $("pv-mirror").onclick = () => send({ cmd: "set_preview", mode: "mirror" });
@@ -779,6 +784,22 @@ function drawPracticeNav(s, r) {                             // previous / next 
 }
 
 // ------------------------------------------------------------------ sentences: the words of the sentence, "word 2/3", the result of every word
+// the optional arranged sentence (Ollama): "الإشارات: أب + يفتح + باب" and "الجملة: يفتح الأب الباب"; only shown and spoken, nothing is judged on it.
+// No answer (off, not available, too slow, the answer did not pass the check) = no second line and no error: the signs are shown as they are.
+function drawOrder(id, o, words) {
+  const box = $(id);
+  if (!o || !words.length) { box.hidden = true; box.dataset.k = ""; return; }
+  const k = JSON.stringify([o.status, o.signs, o.text]);
+  box.hidden = false;
+  if (box.dataset.k === k) return;
+  box.dataset.k = k;
+  let h = `<div class="order-row"><b>الإشارات:</b><span>${esc(o.signs)}</span></div>`;
+  if (o.status === "pending") h += `<div class="order-row"><b>الجملة:</b><span class="pending">عم نرتّب الجملة…</span></div>`;
+  else if (o.status === "ok") h += `<div class="order-row sentence"><b>الجملة:</b><span>${esc(o.text)}</span><button type="button" class="btn3d btn-secondary small-btn order-speak" aria-label="انطق الجملة المرتّبة">${SPK} انطق</button></div>`;
+  box.innerHTML = h;
+  const b = box.querySelector(".order-speak");
+  if (b) b.onclick = () => Speech.speakSentence(words, o.text);
+}
 let sentRef = 0, sentRefFor = null;                                 // which word of the sentence the reference card shows
 function drawSentence(s, r) {
   const on = r.kind === "sentences" && !!r.sentence;
@@ -786,7 +807,7 @@ function drawSentence(s, r) {
   if (on) $("sent-rule").textContent = s.sentence_mode === "continuous" ? 'نزّل إيديك لحظة بين كل كلمة والثانية. بعد ما تخلّص كل الكلمات اضغط "خلصت".'
     : 'أشّر كل كلمة لما يظهر "ابدأ!"، وبين الكلمات استنّى "الكلمة الجاية". "خلصت" بتنهي نافذة الكلمة بدري.';
   $("sent-speak").hidden = !on;
-  if (!on) { $("sent-live").hidden = true; $("sent-result").hidden = true; prev.sentRefId = null; prev.spKey = null; return; }
+  if (!on) { $("sent-live").hidden = true; $("sent-result").hidden = true; $("sent-ordered").hidden = true; prev.sentRefId = null; prev.spKey = null; return; }
   const sid = r.sentence.id, words = r.sentence.words, live = s.sentence_live, running = ["countdown", "recording", "evaluating"].includes(s.phase);
   if (sentRefFor !== sid) { sentRefFor = sid; sentRef = 0; autoSpeak("s:" + sid + ":" + r.attempts, () => Speech.speakSentence(words, null)); }
   if (live && live.stage === "recording") sentRef = Math.min(live.current, words.length) - 1;               // the reference follows the word that is next
@@ -808,6 +829,8 @@ function drawSentence(s, r) {
   }
   const cur = words[Math.max(0, Math.min(sentRef, words.length - 1))];
   if (prev.sentRefId !== sid + ":" + cur.id) { prev.sentRefId = sid + ":" + cur.id; $("ref-word").textContent = cur.ar; loadReference(cur.id); }
+  const so = s.sentence_ordered;
+  drawOrder("sent-ordered", det && so && so.id === sid ? so : null, words);
   const lv = $("sent-live");
   if (s.phase === "recording" && live) {
     lv.hidden = false;
@@ -847,7 +870,7 @@ $("free-back").onclick = () => { if (lastState && lastState.free && lastState.fr
 $("free-start").onclick = () => send({ cmd: lastState && lastState.free && lastState.free.active ? "free_stop" : "free_start" });
 $("free-undo").onclick = () => { freeSel = null; send({ cmd: "free_undo" }); };
 $("free-clear").onclick = () => { freeSel = null; send({ cmd: "free_clear" }); };
-$("free-speak").onclick = () => { const f = lastState && lastState.free; if (f && f.words.length) Speech.speakSentence(f.words, f.ordered_text || null); };
+$("free-speak").onclick = () => { const f = lastState && lastState.free; if (f && f.words.length) Speech.speakSentence(f.words, f.ordered && f.ordered.status === "ok" ? f.ordered.text : null); };
 function drawFree(s) {
   const f = s.free || { words: [], pending: null, active: false, stage: "off", time_left: 0, recording: false, text: "" };
   const box = $("free-box");
@@ -866,6 +889,7 @@ function drawFree(s) {
   st.textContent = f.active ? "وقّف" : "ابدأ"; st.disabled = !f.active && !s.ready.ok;
   const any = f.words.length > 0 || !!f.pending;
   $("free-undo").disabled = !any; $("free-clear").disabled = !any; $("free-speak").disabled = !f.words.length || f.active;
+  drawOrder("free-order", f.active ? null : f.ordered, f.words);
   const key = JSON.stringify([f.words.map((w) => [w.id, w.manual]), f.pending && f.pending.alts.map((a) => a.id), freeSel, f.active]);
   if (prev.freeKey === key) return;
   prev.freeKey = key;
