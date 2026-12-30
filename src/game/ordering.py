@@ -25,7 +25,15 @@ PREFIXES = ("و", "ف", "ب", "ل", "ك")                                    # j
 PROMPT = ("حوّل كلمات لغة الإشارة إلى جملة عربية فصحى صحيحة. أضف (ال) التعريف وحروف الجر فقط عند الحاجة، ولا تضف أي اسم أو فعل جديد. اكتب الجملة فقط.\n"
           "مثال: ولد + يأكل -> يأكل الولد\n"
           "مثال: أم + تدخل + غرفة -> تدخل الأم الغرفة\n"
+          "مثال: خالة + يمشي -> تمشي الخالة\n"                                       # a woman: the verb is feminine (ت)
+          "مثال: طفل + يستحم -> يستحم الطفل\n"                                       # the verb stays as it is (not the past tense)
+          "مثال: جد + يحب + حفيد -> يحب الجد الحفيد\n"                               # the first noun is the one who acts, the second is the object
+          "مثال: ضيف + ينام + سرير -> ينام الضيف على السرير\n"                       # a preposition when the sentence needs it
+          "مثال: شابة + يبني + بيت -> تبني الشابة البيت\n"                           # a woman, with an object: verb first, ال on both nouns
+          "مثال: عم + يفتح + شباك -> يفتح العم الشباك\n"                             # a man, with an object
           "الكلمات: {words} ->")
+# (none of these examples is a sentence of the evaluation: tests/test_game_ordering.py checks it)
+FEMININE = ("أم", "أخت", "بنت", "جدة", "خالة", "عمة", "شابة", "ابنة")              # a woman as the subject: the verb starts with ت, else with ي
 
 # status of a result: "ok" (the model's sentence, checked) | "fallback" (the signs as they are) | "single" (one sign: nothing to arrange)
 Result = namedtuple("Result", "words text status reason ms raw")
@@ -52,20 +60,31 @@ def norm(w):
     return w.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").replace("ٱ", "ا").replace("ى", "ي")
 
 
+def is_verb(sign):
+    """A sign that is a verb: it starts with ي (the verbs of the game are all given in the 'he' form). يمين and يسار are directions."""
+    t = norm(sign)
+    return t.startswith("ي") and len(t) > 2 and t not in ("يمين", "يسار")
+
+
+def is_feminine(sign):
+    return norm(sign) in {norm(w) for w in FEMININE}
+
+
 def _forms(sign):
-    """All the forms a sign (one word, normalised) may take in the sentence: itself, with ال, with a joined preposition, the verb as feminine."""
-    base = {sign}
-    if sign.startswith("ي") and len(sign) > 2:
-        base.add("ت" + sign[1:])                                         # يدخل -> تدخل (the subject is feminine)
-    out = set()
-    for b in base:
-        out.add(b)
-        out.add("ال" + b)
-        out.add(b + "ا")                                                 # the accusative tanween: بيتاً
+    """{form: kind} of all the forms a sign (one word, normalised) may take in the sentence: itself, with ال, with a joined preposition, the verb as feminine.
+    kind: 'm' / 'f' for a verb (he / she form), 'n' for anything else."""
+    base = {sign: "m" if is_verb(sign) else "n"}
+    if is_verb(sign):
+        base["ت" + sign[1:]] = "f"                                       # يدخل -> تدخل (the subject is feminine)
+    out = {}
+    for b, kind in base.items():
+        out[b] = kind
+        out["ال" + b] = kind
+        out[b + "ا"] = kind                                              # the accusative tanween: بيتاً
         for p in PREFIXES:
-            out.add(p + b)
-            out.add(p + "ال" + b)
-        out.add("لل" + b)                                                # ل + ال: للبيت (the alef of ال is dropped)
+            out[p + b] = kind
+            out[p + "ال" + b] = kind
+        out["لل" + b] = kind                                             # ل + ال: للبيت (the alef of ال is dropped)
     return out
 
 
@@ -73,9 +92,12 @@ def _tokens(text):
     return [t for t in norm(text).split(" ") if t]
 
 
-def validate(words, answer):
+def validate(words, answer, strict=True):
     """(sentence, reason). sentence is the answer cleaned up if it passes, else None and the reason in English.
-    words: the Arabic words of the signs, in the order they were found. A sign may have several words (السلام عليكم)."""
+    words: the Arabic words of the signs, in the order they were found. A sign may have several words (السلام عليكم).
+    Checks: one Arabic line; every sign is in it; only the small list of extra words (strict); the first noun of the signs comes before the second one
+    (the one who acts before the object); a woman as the first noun (أم أخت بنت جدة خالة عمة شابة ابنة) = the verb starts with ت, a man = with ي.
+    strict=False (the sentences written by a person, ordering_fixed.json) does not limit the extra words."""
     if not isinstance(answer, str) or not answer.strip():
         return None, "empty answer"
     a = re.sub(r"<think>.*?</think>", "", answer, flags=re.S).strip()
@@ -89,25 +111,48 @@ def validate(words, answer):
     if not all(signs):
         return None, "empty sign"
     used = [False] * len(toks)
+    where, kinds = [], []                                               # for every sign: the position of its first token in the sentence, and the kind of that token
     for sg in signs:                                                    # every sign must be in the sentence (its words one after the other)
         found = False
         for i in range(len(toks) - len(sg) + 1):
             if any(used[i:i + len(sg)]):
                 continue
-            if all(toks[i + k] in _forms(sg[k]) for k in range(len(sg))):
+            fs = [_forms(t) for t in sg]
+            if all(toks[i + k] in fs[k] for k in range(len(sg))):
                 for k in range(len(sg)):
                     used[i + k] = True
+                where.append(i)
+                kinds.append(fs[0][toks[i]])
                 found = True
                 break
         if not found:
             return None, f"the sign '{' '.join(sg)}' is not in the sentence"
     extra = [t for t, u in zip(toks, used) if not u]
     bad = [t for t in extra if t not in {norm(e) for e in EXTRAS}]
-    if bad:
+    if strict and bad:
         return None, "new words: " + " ".join(bad)
-    if len(extra) > 2 * len(words) + 2:
+    if strict and len(extra) > 2 * len(words) + 2:
         return None, "too many added words"
+    nouns = [i for i, w in enumerate(words) if not is_verb(w)]
+    for a_, b_ in zip(nouns, nouns[1:]):                                # the first noun before the second (the subject before the object)
+        if where[a_] > where[b_]:
+            return None, f"order: '{words[a_]}' must come before '{words[b_]}'"
+    if nouns and any(is_verb(w) for w in words):                        # the verb agrees with the first noun: a woman = ت, a man = ي
+        want = "f" if is_feminine(words[nouns[0]]) else "m"
+        for i, w in enumerate(words):
+            if is_verb(w) and kinds[i] != want:
+                return None, f"gender: the verb '{w}' must start with {'ت' if want == 'f' else 'ي'} (the subject is '{words[nouns[0]]}')"
     return a, ""
+
+
+def load_fixed(path):
+    """The sentences of the sentences world that a person arranged once and reviewed (src/game/ordering_fixed.json): {sentence id: Arabic sentence}."""
+    import json
+    try:
+        d = json.loads(open(path, encoding="utf-8").read())
+        return {k: v["text"] for k, v in d.get("sentences", {}).items() if isinstance(v, dict) and str(v.get("text", "")).strip()}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
 
 
 # ----------------------------------------------------------------------------- the client

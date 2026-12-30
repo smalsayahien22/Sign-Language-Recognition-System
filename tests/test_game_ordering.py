@@ -54,6 +54,11 @@ def wait_for(cond, seconds=3.0):
     (["رجل", "يسكن", "بيت"], "يسكن الرجل بالبيت"),   # ب joined
     (["أب", "يبني", "بيت"], "يبني الأب بيتاً"),                             # the tanween
     (["جار", "كريم"], "الجار كريم"),
+    (["أم", "يشرب"], "تشرب الأم"),                                         # a woman: ت; the object after the subject
+    (["جدة", "يحب", "طفل"], "تحب الجدة الطفل"),
+    (["أب", "يساعد", "ابن"], "يساعد الأب الابن"),
+    (["طفل", "ينام", "سرير"], "ينام الطفل على السرير"),
+    (["ابن الأخت", "يأكل"], "يأكل ابن الأخت"),                              # "ابن الأخت" is a man although it contains a woman
     (["السلام عليكم", "جار"], "السلام عليكم الجار"),                        # a sign of two words
     ([A, V, B], "<think>أفكر</think>يفتح الأب الباب"),                      # a thinking block is dropped, not trusted
     ([A, V, B], "يَفْتَحُ الأَبُ البَابَ"),   # the vowel marks do not matter
@@ -64,6 +69,13 @@ def test_a_correct_arrangement_passes_the_check(words, answer):
 
 
 @pytest.mark.parametrize("words,answer,reason", [
+    (["أم", "يشرب"], "يشرب الأم", "gender"),                                  # the errors of the first evaluation
+    (["جدة", "يحب", "طفل"], "يحب الجدة الطفل", "gender"),
+    (["طفل", "ينام", "سرير"], "تنام الطفل على السرير", "gender"),             # a man / a child with a feminine verb
+    (["رجل", "يشرب"], "تشرب الرجل", "gender"),
+    (["أب", "يساعد", "ابن"], "يساعد الابن الأب", "order"),                    # the object before the subject
+    (["جار", "كريم"], "كريم الجار", "order"),
+    ([A, V, B], "يفتح الباب الأب", "order"),
     ([A, V, B], "يفتح الأب الباب الكبير", "new words"),                      # an added adjective
     ([A, V, B], "يفتح الأب الباب والنافذة", "new words"),                    # an added noun
     ([A, V, B], "يفتح الأب", "is not in the sentence"),                    # a sign is missing
@@ -225,24 +237,29 @@ def test_with_the_setting_off_or_ollama_missing_the_page_gets_no_error_and_no_re
     assert e._ai_state()["available"] is False and e._ai_state()["enabled"] is True
 
 
-def test_the_arranged_sentence_of_a_sentence_attempt_comes_after_the_result_and_never_changes_the_evaluation(tmp_path):
-    fake = FakeOllama(answer="يحب الرجل الأسرة")
-    e = _engine(tmp_path, fake)
+def test_the_arranged_sentence_of_a_sentence_attempt_comes_from_the_file_and_never_asks_the_model(tmp_path):
+    # why: the 15 sentences are known: instant, always right, even with the AI setting off; and the evaluation of the signs is not touched
+    fake = FakeOllama(answer="شيء آخر")
+    e = _engine(tmp_path, fake, enabled=False)
+    e.fixed_sentences = {"s06": "يحب الرجل الأسرة"}
     fake.calls.clear()
     item = next(x for x in e.sentence_world.words if x.id == "s06")
     detail = dict(n=3, n_ok=3)
     rd = dict(success=True, stars=3, points=120, sentence=detail, target=dict(id="s06", ar=item.ar, en=item.en))
     e.last_result = rd
-    for phase in ("countdown", "recording", "evaluating", "idle"):                    # while the player works: nothing is asked
+    for phase in ("countdown", "recording", "evaluating", "idle"):                    # while the player works: nothing
         e.phase = phase
         assert e._sentence_ordered() is None
-    assert not fake.generates()
     e.phase = "result"
-    assert e._sentence_ordered()["status"] == "pending"
-    assert wait_for(lambda: (e._sentence_ordered() or {}).get("status") == "ok")
     v = e._sentence_ordered()
-    assert v["text"] == "يحب الرجل الأسرة" and v["signs"] == "رجل + يحب + أسرة" and v["id"] == "s06"
-    assert e.last_result is rd and rd["success"] and rd["stars"] == 3 and rd["points"] == 120 and rd["sentence"] is detail      # untouched
+    assert v == dict(id="s06", status="ok", signs="رجل + يحب + أسرة", text="يحب الرجل الأسرة", source="file")
+    e.set_ai_order(True)
+    time.sleep(0.05)
+    assert e._sentence_ordered() == v and not [c for c in fake.generates() if "الكلمات:" in c[2]["prompt"]]      # the model is never asked for a sentence of the world (the warm-up is not a question)
+    assert e.last_result is rd and rd["success"] and rd["stars"] == 3 and rd["points"] == 120 and rd["sentence"] is detail      # the evaluation is untouched
+    e.fixed_sentences = {}
+    assert e._sentence_ordered() is None                                              # a sentence that is not in the file: the signs only
+    e.fixed_sentences = {"s06": "x"}
     e.last_result = dict(rd, invalid=True)
     assert e._sentence_ordered() is None                                              # an error result has nothing to arrange
 
@@ -256,3 +273,57 @@ def test_the_command_switches_the_feature_and_the_state_tells_the_page(tmp_path)
     e.handle(dict(cmd="set_ai_order", on=False))
     assert e._ai_state()["enabled"] is False
     assert wait_for(lambda: any(c[1].endswith("/api/generate") or c[1].endswith("/api/tags") for c in fake.calls))      # switching on loaded the model / checked Ollama
+
+
+# ----------------------------------------------------------------------------- the prompt examples, the fixed sentences
+def _examples():
+    import re
+    return [tuple(w.strip() for w in m.group(1).split("+")) for m in re.finditer(r"مثال: (.+?) ->", od.PROMPT)]
+
+
+def test_the_prompt_has_the_examples_for_the_errors_and_none_of_them_is_an_evaluation_sentence():
+    # why: the 35 sentences of scripts/qwen_eval.py must stay unseen by the model, or the measurement would not be fair
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import json
+    import qwen_eval as qe
+    names = {k: v[0] for k, v in json.loads((Path(qe.ROOT) / "models" / "class_names.json").read_text(encoding="utf-8")).items()} if (Path(qe.ROOT) / "models" / "class_names.json").exists() else None
+    ex = _examples()
+    assert len(ex) == 8
+    cfg = json.loads((Path(qe.ROOT) / "src" / "game" / "game_config.json").read_text(encoding="utf-8"))
+    if names is None:                                                           # (the class names are not in a clean checkout: compare by the Arabic text of the evaluation sets in the script)
+        pytest.skip("models/class_names.json is not there")
+    from game import sentences as sent
+    ar = lambda i: od.norm(sent.clean(names[i]))
+    evaluation = [tuple(ar(i) for i in s["words"]) for s in cfg["sentences"]["list"]] + [tuple(ar(i) for i in ids) for ids, _ in qe.COMBOS]
+    for e in ex:
+        assert tuple(od.norm(w) for w in e) not in evaluation, e
+    # and every example is itself a sentence that passes the check of the program (the model is shown only what the program accepts)
+    answers = dict((tuple(w.strip() for w in m.group(1).split("+")), m.group(2).strip()) for m in __import__("re").finditer(r"مثال: (.+?) -> (.+)", od.PROMPT))
+    for signs, answer in list(answers.items())[2:]:                          # (the first two are the examples of the original prompt: تدخل is not a sign of the game)
+        assert od.validate(list(signs), answer, strict=False)[0] is not None, (signs, answer)
+
+
+def test_the_prompt_examples_cover_a_woman_the_object_a_preposition_and_the_verb_form():
+    p = od.PROMPT
+    for need in ("خالة + يمشي -> تمشي الخالة", "جد + يحب + حفيد -> يحب الجد الحفيد", "ضيف + ينام + سرير -> ينام الضيف على السرير", "طفل + يستحم -> يستحم الطفل", "شابة + يبني + بيت -> تبني الشابة البيت", "عم + يفتح + شباك -> يفتح العم الشباك"):
+        assert need in p
+    assert p.endswith("الكلمات: {words} ->") and p.count("مثال:") >= 8
+
+
+def test_the_fifteen_sentences_are_arranged_in_a_file_and_every_sign_is_in_its_sentence():
+    # why: the sentences world reads its arranged sentences from src/game/ordering_fixed.json (reviewed by a person), without asking the model
+    import json
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    fixed = od.load_fixed(root / "src" / "game" / "ordering_fixed.json")
+    raw = json.loads((root / "src" / "game" / "ordering_fixed.json").read_text(encoding="utf-8"))["sentences"]
+    cfg = json.loads((root / "src" / "game" / "game_config.json").read_text(encoding="utf-8"))
+    ids = [s["id"] for s in cfg["sentences"]["list"]]
+    assert list(fixed) == ids and len(ids) == 15
+    for i in ids:
+        signs = [w.strip() for w in raw[i]["signs"].split("+")]
+        text, why = od.validate(signs, fixed[i], strict=False)              # strict=False: a person may add words (يا ...) that the model may not
+        assert text is not None, (i, fixed[i], why)
+    assert od.load_fixed(root / "no_such_file.json") == {} and od.load_fixed(root / "README.md") == {}

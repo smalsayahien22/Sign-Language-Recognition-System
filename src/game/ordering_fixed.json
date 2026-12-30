@@ -1,0 +1,65 @@
+{
+ "_note": "The sentences of the sentences world, arranged ONCE and reviewed by a person. The game shows and speaks them from this file (no language model is asked). Edit \"text\" to change a sentence; \"signs\" is only for reading. Checked by tests/test_game_ordering.py (every sign must be in the sentence).",
+ "sentences": {
+  "s01": {
+   "signs": "السلام عليكم + جار",
+   "text": "السلام عليكم يا جار"
+  },
+  "s02": {
+   "signs": "السلام عليكم + صديق",
+   "text": "السلام عليكم يا صديق"
+  },
+  "s03": {
+   "signs": "تفضل + صديق",
+   "text": "تفضّل يا صديق"
+  },
+  "s04": {
+   "signs": "أب + يفتح + باب",
+   "text": "يفتح الأب الباب"
+  },
+  "s05": {
+   "signs": "رجل + يدخل + غرفة",
+   "text": "يدخل الرجل الغرفة"
+  },
+  "s06": {
+   "signs": "رجل + يحب + أسرة",
+   "text": "يحب الرجل الأسرة"
+  },
+  "s07": {
+   "signs": "أب + يبني + بيت",
+   "text": "يبني الأب البيت"
+  },
+  "s08": {
+   "signs": "رضيع + ينام",
+   "text": "ينام الرضيع"
+  },
+  "s09": {
+   "signs": "صديق + يقفل + شباك",
+   "text": "يقفل الصديق الشباك"
+  },
+  "s10": {
+   "signs": "جار + كريم",
+   "text": "الجار كريم"
+  },
+  "s11": {
+   "signs": "رضيع + يستحم",
+   "text": "يستحم الرضيع"
+  },
+  "s12": {
+   "signs": "أب + يدخل + بيت",
+   "text": "يدخل الأب البيت"
+  },
+  "s13": {
+   "signs": "أب + يأكل",
+   "text": "يأكل الأب"
+  },
+  "s14": {
+   "signs": "رجل + يفتح + شباك",
+   "text": "يفتح الرجل الشباك"
+  },
+  "s15": {
+   "signs": "جار + يدخل + بيت",
+   "text": "يدخل الجار البيت"
+  }
+ }
+}

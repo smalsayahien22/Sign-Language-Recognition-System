@@ -1,0 +1,320 @@
+{
+ "version": "v1: first prompt (2 examples), check = signs present and only the small list of extra words",
+ "rows": [
+  {
+   "name": "game s01",
+   "signs": "السلام عليكم + جار",
+   "answer": "*(signs as they are)* the sign 'السلام عليكم' is not in the sentence",
+   "check": "failed",
+   "seconds": 2.44,
+   "reference": "السلام عليكم الجار",
+   "mark": ""
+  },
+  {
+   "name": "game s02",
+   "signs": "السلام عليكم + صديق",
+   "answer": "*(signs as they are)* the sign 'السلام عليكم' is not in the sentence",
+   "check": "failed",
+   "seconds": 2.47,
+   "reference": "السلام عليكم الصديق",
+   "mark": ""
+  },
+  {
+   "name": "game s03",
+   "signs": "تفضل + صديق",
+   "answer": "تفضل الصديق",
+   "check": "passed",
+   "seconds": 2.43,
+   "reference": "تفضل الصديق",
+   "mark": ""
+  },
+  {
+   "name": "game s04",
+   "signs": "أب + يفتح + باب",
+   "answer": "يفتح الأب الباب",
+   "check": "passed",
+   "seconds": 2.47,
+   "reference": "يفتح الأب الباب",
+   "mark": ""
+  },
+  {
+   "name": "game s05",
+   "signs": "رجل + يدخل + غرفة",
+   "answer": "يدخل الرجل الغرفة",
+   "check": "passed",
+   "seconds": 2.5,
+   "reference": "يدخل الرجل الغرفة",
+   "mark": ""
+  },
+  {
+   "name": "game s06",
+   "signs": "رجل + يحب + أسرة",
+   "answer": "يحب الرجل الأسرة",
+   "check": "passed",
+   "seconds": 2.92,
+   "reference": "يحب الرجل الأسرة",
+   "mark": ""
+  },
+  {
+   "name": "game s07",
+   "signs": "أب + يبني + بيت",
+   "answer": "يبني الاب البيت",
+   "check": "passed",
+   "seconds": 2.77,
+   "reference": "يبني الأب البيت",
+   "mark": ""
+  },
+  {
+   "name": "game s08",
+   "signs": "رضيع + ينام",
+   "answer": "ينام الرضيع",
+   "check": "passed",
+   "seconds": 2.45,
+   "reference": "ينام الرضيع",
+   "mark": ""
+  },
+  {
+   "name": "game s09",
+   "signs": "صديق + يقفل + شباك",
+   "answer": "يقفل الصديق الشباك",
+   "check": "passed",
+   "seconds": 3.02,
+   "reference": "يقفل الصديق الشباك",
+   "mark": ""
+  },
+  {
+   "name": "game s10",
+   "signs": "جار + كريم",
+   "answer": "كريم الجار",
+   "check": "passed",
+   "seconds": 2.58,
+   "reference": "الجار كريم",
+   "mark": "REVIEW"
+  },
+  {
+   "name": "game s11",
+   "signs": "رضيع + يستحم",
+   "answer": "*(signs as they are)* the sign 'يستحم' is not in the sentence",
+   "check": "failed",
+   "seconds": 2.43,
+   "reference": "يستحم الرضيع",
+   "mark": ""
+  },
+  {
+   "name": "game s12",
+   "signs": "أب + يدخل + بيت",
+   "answer": "يدخل الأب البيت",
+   "check": "passed",
+   "seconds": 2.78,
+   "reference": "يدخل الأب البيت",
+   "mark": ""
+  },
+  {
+   "name": "game s13",
+   "signs": "أب + يأكل",
+   "answer": "يأكل الأب",
+   "check": "passed",
+   "seconds": 2.56,
+   "reference": "يأكل الأب",
+   "mark": ""
+  },
+  {
+   "name": "game s14",
+   "signs": "رجل + يفتح + شباك",
+   "answer": "يفتح الرجل الشباك",
+   "check": "passed",
+   "seconds": 2.48,
+   "reference": "يفتح الرجل الشباك",
+   "mark": ""
+  },
+  {
+   "name": "game s15",
+   "signs": "جار + يدخل + بيت",
+   "answer": "يدخل الجار البيت",
+   "check": "passed",
+   "seconds": 2.78,
+   "reference": "يدخل الجار البيت",
+   "mark": ""
+  },
+  {
+   "name": "extra 01",
+   "signs": "أم + يشرب",
+   "answer": "يشرب الأم",
+   "check": "passed",
+   "seconds": 2.42,
+   "reference": "تشرب الأم",
+   "mark": "REVIEW"
+  },
+  {
+   "name": "extra 02",
+   "signs": "طفل + يأكل",
+   "answer": "يأكل الطفل",
+   "check": "passed",
+   "seconds": 2.35,
+   "reference": "يأكل الطفل",
+   "mark": ""
+  },
+  {
+   "name": "extra 03",
+   "signs": "أخت + يدخل + غرفة",
+   "answer": "*(signs as they are)* the sign 'اخت' is not in the sentence",
+   "check": "failed",
+   "seconds": 2.99,
+   "reference": "تدخل الأخت الغرفة",
+   "mark": ""
+  },
+  {
+   "name": "extra 04",
+   "signs": "جدة + يحب + طفل",
+   "answer": "يحب الجدة الطفل",
+   "check": "passed",
+   "seconds": 2.46,
+   "reference": "تحب الجدة الطفل",
+   "mark": "REVIEW"
+  },
+  {
+   "name": "extra 05",
+   "signs": "شاب + يكسر + شباك",
+   "answer": "يكسر الشاب الشباك",
+   "check": "passed",
+   "seconds": 2.53,
+   "reference": "يكسر الشاب الشباك",
+   "mark": ""
+  },
+  {
+   "name": "extra 06",
+   "signs": "أم + يفتح + باب",
+   "answer": "يفتح الأم الباب",
+   "check": "passed",
+   "seconds": 2.48,
+   "reference": "تفتح الأم الباب",
+   "mark": "REVIEW"
+  },
+  {
+   "name": "extra 07",
+   "signs": "جد + يستيقظ",
+   "answer": "*(signs as they are)* the sign 'جد' is not in the sentence",
+   "check": "failed",
+   "seconds": 2.41,
+   "reference": "يستيقظ الجد",
+   "mark": ""
+  },
+  {
+   "name": "extra 08",
+   "signs": "بنت + يمشي",
+   "answer": "يمشي البنت",
+   "check": "passed",
+   "seconds": 2.47,
+   "reference": "تمشي البنت",
+   "mark": "REVIEW"
+  },
+  {
+   "name": "extra 09",
+   "signs": "أب + يساعد + ابن",
+   "answer": "يساعد الابن أب",
+   "check": "passed",
+   "seconds": 2.92,
+   "reference": "يساعد الأب الابن",
+   "mark": "REVIEW"
+  },
+  {
+   "name": "extra 10",
+   "signs": "ضيف + يدخل + بيت",
+   "answer": "يدخل الضيف البيت",
+   "check": "passed",
+   "seconds": 2.83,
+   "reference": "يدخل الضيف البيت",
+   "mark": ""
+  },
+  {
+   "name": "extra 11",
+   "signs": "رجل + يزرع",
+   "answer": "*(signs as they are)* the sign 'يزرع' is not in the sentence",
+   "check": "failed",
+   "seconds": 2.47,
+   "reference": "يزرع الرجل",
+   "mark": ""
+  },
+  {
+   "name": "extra 12",
+   "signs": "صديق + يسمع + أم",
+   "answer": "يسمع الصديق الأم",
+   "check": "passed",
+   "seconds": 2.85,
+   "reference": "يسمع الصديق الأم",
+   "mark": ""
+  },
+  {
+   "name": "extra 13",
+   "signs": "أخ + يصعد",
+   "answer": "يصعد الأخ",
+   "check": "passed",
+   "seconds": 2.68,
+   "reference": "يصعد الأخ",
+   "mark": ""
+  },
+  {
+   "name": "extra 14",
+   "signs": "شابة + يسقي",
+   "answer": "يسقي الشابة",
+   "check": "passed",
+   "seconds": 2.43,
+   "reference": "تسقي الشابة",
+   "mark": "REVIEW"
+  },
+  {
+   "name": "extra 15",
+   "signs": "جار + يبني + غرفة",
+   "answer": "يبني الجار الغرفة",
+   "check": "passed",
+   "seconds": 2.93,
+   "reference": "يبني الجار الغرفة",
+   "mark": ""
+  },
+  {
+   "name": "extra 16",
+   "signs": "أم + يحب + رضيع",
+   "answer": "يحب الأم الرضيع",
+   "check": "passed",
+   "seconds": 2.89,
+   "reference": "تحب الأم الرضيع",
+   "mark": "REVIEW"
+  },
+  {
+   "name": "extra 17",
+   "signs": "طفل + ينام + سرير",
+   "answer": "تنام الطفل سرير",
+   "check": "passed",
+   "seconds": 2.47,
+   "reference": "ينام الطفل على السرير",
+   "mark": "REVIEW"
+  },
+  {
+   "name": "extra 18",
+   "signs": "رجل + يشرب",
+   "answer": "يشرب الرجل",
+   "check": "passed",
+   "seconds": 2.4,
+   "reference": "يشرب الرجل",
+   "mark": ""
+  },
+  {
+   "name": "extra 19",
+   "signs": "أب + يكره + كذاب",
+   "answer": "يكره الاب كذاب",
+   "check": "passed",
+   "seconds": 3.02,
+   "reference": "يكره الأب الكذاب",
+   "mark": "REVIEW"
+  },
+  {
+   "name": "extra 20",
+   "signs": "أخت + يختار + هدية",
+   "answer": "*(signs as they are)* the sign 'يختار' is not in the sentence",
+   "check": "failed",
+   "seconds": 2.49,
+   "reference": "تختار الأخت الهدية",
+   "mark": ""
+  }
+ ]
+}

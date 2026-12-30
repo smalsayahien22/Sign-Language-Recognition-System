@@ -64,6 +64,7 @@ class Engine:
     profiles, profile, hand_cli = None, None, None            # the player profiles (profiles.py); None = single player without profiles
     sentence_world, free, free_text, record_dir = None, None, None, None      # the sentences world (sentences.py), the free translation session and its text
     settings, log_path, sentence_mode_override = None, None, None
+    fixed_sentences = {}                                                          # {sentence id: the arranged sentence}, from ordering_fixed.json
     auto_speak_now, ai_order_now, orderer = False, False, None          # the optional sentence arrangement (ordering.py); orderer None = no such feature
 
     def __init__(self, checkpoint=DEFAULT_CHECKPOINT, cfg=None, camera=None, video=None, dominant_hand=None,
@@ -87,6 +88,7 @@ class Engine:
         self.camera_cli, self.video = camera, video                           # camera: None = automatic, int = index, str = (part of) a name
         self.cameras, self.camera_sel, self.camera_reason, self.camera_missing, self._reopen = [], None, "", None, False
         self.settings = gset.SettingsStore(settings_path)
+        self.fixed_sentences = ordering.load_fixed(HERE / "ordering_fixed.json")
         oc = self.cfg.sentences.get("ordering") or {}
         self.orderer = ordering.Orderer(url=oc.get("url", ordering.DEFAULT_URL), model=oc.get("model", ordering.DEFAULT_MODEL),
                                         timeout=oc.get("timeout_seconds", 8.0), keep_alive=oc.get("keep_alive", "30m"))
@@ -532,13 +534,17 @@ class Engine:
         return dict(status="pending", signs=signs, text="")
 
     def _sentence_ordered(self):
-        """The arranged sentence of the sentence the player just tried (shown and spoken after the result; the evaluation never depends on it)."""
+        """The arranged sentence of the sentence the player just tried: shown and spoken after the result (the evaluation never depends on it).
+        The 15 sentences are known, so their arrangement is written once in ordering_fixed.json (reviewed by a person) and read from there: no language model is asked,
+        it is instant and always right. It does not depend on the setting of the AI arrangement (that one is for the free translation only)."""
         rd = self.last_result
         if self.phase != "result" or not rd or rd.get("invalid") or not rd.get("sentence") or not rd.get("target"):
             return None
         item = next((x for x in self.sentence_world.words if x.id == rd["target"].get("id")), None) if self.sentence_world is not None else None
-        v = self._order_view([p["ar"] for p in item.parts], True) if item is not None else None
-        return None if v is None else dict(v, id=item.id)
+        text = self.fixed_sentences.get(item.id) if item is not None else None
+        if not text:
+            return None
+        return dict(id=item.id, status="ok", signs=" + ".join(p["ar"] for p in item.parts), text=text, source="file")
 
     def _auto_speak(self):
         return self.auto_speak_now if self.settings is None else self.settings.auto_speak

@@ -1,0 +1,6 @@
+{
+ "_note": "Decision of a person (written by Claude, to be confirmed by the owner) about every answer that passed the checks but differs from the reference. 'wrong' = not the sentence we want (a missing ال, an added preposition, a wrong order); 'ok' = also correct Arabic. Not listed = counted as wrong. Keys 'before X' are the first version.",
+ "game s09": "wrong",
+ "extra 09": "wrong",
+ "extra 12": "wrong"
+}
