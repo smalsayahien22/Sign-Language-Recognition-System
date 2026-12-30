@@ -656,6 +656,9 @@ def test_pick_free_rules():
 # ----------------------------------------------------------------------------- the measurement script, the audio of the words, the page
 def test_a_recording_for_the_measurement_can_be_replayed_by_the_evaluation_script(tmp_path, monkeypatch):
     # why: sentence_eval.py replays the saved keypoints through the same code as the game; the file must carry everything it needs
+    # sentence_eval imports live_demo (OpenCV, MediaPipe): the CI installs only requirements-gp2.txt
+    for mod in ("cv2", "mediapipe", "httpx", "fastapi", "torch"):
+        pytest.importorskip(mod)
     import sys
     from pathlib import Path
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
@@ -687,6 +690,9 @@ def test_a_recording_for_the_measurement_can_be_replayed_by_the_evaluation_scrip
 
 
 def test_the_wilson_interval_and_the_simulated_recording_helpers():
+    # sentence_eval imports live_demo (OpenCV, MediaPipe): the CI installs only requirements-gp2.txt
+    for mod in ("cv2", "mediapipe", "httpx", "fastapi", "torch"):
+        pytest.importorskip(mod)
     import sys
     from pathlib import Path
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
