@@ -36,7 +36,7 @@ PROMPT = ("حوّل كلمات لغة الإشارة إلى جملة عربية 
 FEMININE = ("أم", "أخت", "بنت", "جدة", "خالة", "عمة", "شابة", "ابنة")              # a woman as the subject: the verb starts with ت, else with ي
 
 # status of a result: "ok" (the model's sentence, checked) | "fallback" (the signs as they are) | "single" (one sign: nothing to arrange)
-Result = namedtuple("Result", "words text status reason ms raw")
+Result = namedtuple("Result", "words text status reason ms raw fixed", defaults=(False,))      # fixed: the gender of the verb was corrected by the program
 _TASHKEEL = re.compile("[\u064B-\u0652\u0640\u0670]")
 _ARABIC_LINE = re.compile(r"^[\u0621-\u063A\u0641-\u064A\u0671\u064B-\u0652\u0640 ]+$")
 
@@ -72,19 +72,19 @@ def is_feminine(sign):
 
 def _forms(sign):
     """{form: kind} of all the forms a sign (one word, normalised) may take in the sentence: itself, with ال, with a joined preposition, the verb as feminine.
-    kind: 'm' / 'f' for a verb (he / she form), 'n' for anything else."""
+    kind: 'm' / 'f' for a verb (he / she form), 'n' for anything else. The second value is True when the form has ال."""
     base = {sign: "m" if is_verb(sign) else "n"}
     if is_verb(sign):
         base["ت" + sign[1:]] = "f"                                       # يدخل -> تدخل (the subject is feminine)
     out = {}
     for b, kind in base.items():
-        out[b] = kind
-        out["ال" + b] = kind
-        out[b + "ا"] = kind                                              # the accusative tanween: بيتاً
+        out[b] = (kind, False)
+        out["ال" + b] = (kind, True)
+        out[b + "ا"] = (kind, False)                                     # the accusative tanween: بيتاً
         for p in PREFIXES:
-            out[p + b] = kind
-            out[p + "ال" + b] = kind
-        out["لل" + b] = kind                                             # ل + ال: للبيت (the alef of ال is dropped)
+            out[p + b] = (kind, False)
+            out[p + "ال" + b] = (kind, True)
+        out["لل" + b] = (kind, True)                                     # ل + ال: للبيت (the alef of ال is dropped)
     return out
 
 
@@ -92,11 +92,12 @@ def _tokens(text):
     return [t for t in norm(text).split(" ") if t]
 
 
-def validate(words, answer, strict=True):
+def validate(words, answer, strict=True, definite=None):
     """(sentence, reason). sentence is the answer cleaned up if it passes, else None and the reason in English.
     words: the Arabic words of the signs, in the order they were found. A sign may have several words (السلام عليكم).
     Checks: one Arabic line; every sign is in it; only the small list of extra words (strict); the first noun of the signs comes before the second one
     (the one who acts before the object); a woman as the first noun (أم أخت بنت جدة خالة عمة شابة ابنة) = the verb starts with ت, a man = with ي.
+    definite: the set of signs (normalised, see definite_signs) that are nouns and must have ال (a greeting or a fixed expression is not in it).
     strict=False (the sentences written by a person, ordering_fixed.json) does not limit the extra words."""
     if not isinstance(answer, str) or not answer.strip():
         return None, "empty answer"
@@ -111,7 +112,7 @@ def validate(words, answer, strict=True):
     if not all(signs):
         return None, "empty sign"
     used = [False] * len(toks)
-    where, kinds = [], []                                               # for every sign: the position of its first token in the sentence, and the kind of that token
+    where, kinds, defs = [], [], []                                     # for every sign: the position of its first token in the sentence, the kind of that token, does it have ال
     for sg in signs:                                                    # every sign must be in the sentence (its words one after the other)
         found = False
         for i in range(len(toks) - len(sg) + 1):
@@ -122,7 +123,8 @@ def validate(words, answer, strict=True):
                 for k in range(len(sg)):
                     used[i + k] = True
                 where.append(i)
-                kinds.append(fs[0][toks[i]])
+                kinds.append(fs[0][toks[i]][0])
+                defs.append(fs[0][toks[i]][1])
                 found = True
                 break
         if not found:
@@ -142,7 +144,47 @@ def validate(words, answer, strict=True):
         for i, w in enumerate(words):
             if is_verb(w) and kinds[i] != want:
                 return None, f"gender: the verb '{w}' must start with {'ت' if want == 'f' else 'ي'} (the subject is '{words[nouns[0]]}')"
-    return a, ""
+    for i, w in enumerate(words):                                       # the nouns have ال (not the greetings and the fixed expressions)
+        if definite and len(signs[i]) == 1 and norm(w) in definite and not defs[i]:
+            return None, f"definite: the noun '{w}' must have ال"
+    return _TASHKEEL.sub("", a).replace("ّ", ""), ""                       # shown without the vowel marks (يُنام is another verb: the check compares without them)
+
+
+def fix_gender(words, answer):
+    """The answer with the first letter of a masculine verb changed from ي to ت (only that letter), or None when there is nothing like that to change.
+    Used when the subject is a woman and the model wrote the verb for a man; the result is checked again by validate."""
+    a = _TASHKEEL.sub("", re.sub(r"<think>.*?</think>", "", answer, flags=re.S)).strip(" .،!؟?:؛\"'«»\r\n")
+    toks = a.split(" ")
+    changed = False
+    for w in words:
+        if not is_verb(w):
+            continue
+        masc = {f for f, (k, _) in _forms(norm(w)).items() if k == "m"}
+        for n, t in enumerate(toks):
+            if norm(t) in masc:
+                pos = len(t) - len(norm(w))                              # the verb is at the end of the token (a joined و / ف before it stays)
+                if pos >= 0 and t[pos] == "ي":
+                    toks[n] = t[:pos] + "ت" + t[pos + 1:]
+                    changed = True
+                    break
+    return " ".join(toks) if changed else None
+
+
+NOUN_WORLDS = ("greetings", "relatives", "people_events", "home")        # the worlds whose words are nouns (the others are verbs, adjectives, places, feelings ...)
+NOT_NOUNS = ("0290", "0291", "0289", "0293")                             # the greetings in the world of greetings: السلام عليكم، تفضل، أهلا وسهلاً، شكراً
+
+
+def definite_signs(worlds):
+    """The signs that must have ال in a sentence: the nouns of the worlds NOUN_WORLDS (not the greetings, not a noun of two words like ابن الأخت, which is a phrase already).
+    worlds: [world with .id and .words (each with .id and .ar)]."""
+    out = set()
+    for wd in worlds:
+        if wd.id in NOUN_WORLDS:
+            for w in wd.words:
+                ar = " ".join(re.sub(r"\(.*?\)", "", w.ar).split())
+                if w.id not in NOT_NOUNS and len(ar.split(" ")) == 1:
+                    out.add(norm(ar))
+    return out
 
 
 def load_fixed(path):
@@ -163,6 +205,7 @@ class Orderer:
         self.cache, self.cache_size, self.inflight, self.when = OrderedDict(), cache_size, set(), {}
         self.available, self._checked, self.available_ttl, self._checking = None, 0.0, float(available_ttl), False
         self.warmed = False
+        self.definite = None                                              # set of the signs that must have ال (definite_signs); None = not checked
         self.lock = threading.Lock()
 
     # ---- is Ollama there with the model
@@ -226,7 +269,15 @@ class Orderer:
             raw = self._generate(PROMPT.format(words=" + ".join(words)))
         except Exception as e:                                          # noqa: BLE001
             return Result(words, "", "fallback", f"no answer: {type(e).__name__}", ms(), raw)
-        text, why = validate(words, raw.split("->")[-1])                  # the model sometimes repeats the question: "أب + يأكل -> يأكل الأب" (the part after the last arrow is checked)
+        cand = raw.split("->")[-1]                                        # the model sometimes repeats the question: "أب + يأكل -> يأكل الأب" (the part after the last arrow is checked)
+        text, why = validate(words, cand, definite=self.definite)
+        if text is None and why.startswith("gender") and "must start with ت" in why:
+            fixed = fix_gender(words, cand)                               # a woman and a verb for a man: only the first letter changes, then EVERY check runs again
+            if fixed is not None:
+                text, why2 = validate(words, fixed, definite=self.definite)
+                if text is not None:
+                    return Result(words, text, "ok", "", ms(), raw, True)
+                why = why2
         if text is None:
             return Result(words, "", "fallback", why, ms(), raw)
         return Result(words, text, "ok", "", ms(), raw)

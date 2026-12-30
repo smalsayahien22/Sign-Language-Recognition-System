@@ -1,6 +1,13 @@
 {
- "_note": "Decision of a person (written by Claude, to be confirmed by the owner) about every answer that passed the checks but differs from the reference. 'wrong' = not the sentence we want (a missing ال, an added preposition, a wrong order); 'ok' = also correct Arabic. Not listed = counted as wrong. Keys 'before X' are the first version.",
- "game s09": "wrong",
- "extra 09": "wrong",
- "extra 12": "wrong"
+ "_note": "Decisions about the answers that passed all the checks but differ from the reference (written by Claude, to be confirmed by the owner). 'wrong' = not the sentence we want (a missing ال, an added preposition, a wrong order); 'ok' = also correct Arabic. An answer that is not listed counts as wrong (the careful side). v1 = first prompt, v2 = 8 examples + order and gender checks, v3 = + ال check and the automatic gender fix.",
+ "v1": {},
+ "v2": {
+  "game s09": "wrong",
+  "extra 09": "wrong",
+  "extra 12": "wrong"
+ },
+ "v3": {
+  "game s09": "wrong",
+  "extra 19": "wrong"
+ }
 }

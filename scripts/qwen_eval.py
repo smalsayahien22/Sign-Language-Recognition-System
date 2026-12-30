@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from game import ordering as od  # noqa: E402
+from game import logic, ordering as od  # noqa: E402
 from game import sentences as sent  # noqa: E402
 
 # reference sentences, written by the rule of the prompt: the verb first, "ال" on the nouns, a preposition only when it is needed (a verb for a woman is feminine)
@@ -56,6 +56,7 @@ def main():
     rows = [("game " + s["id"], [ar(i) for i in s["words"]], SENTENCES[s["id"]]) for s in cfg["sentences"]["list"]]
     rows += [(f"extra {k + 1:02d}", [ar(i) for i in ids], ref) for k, (ids, ref) in enumerate(COMBOS)]
     o = od.Orderer(url=a.url, model=a.model, timeout=a.timeout)
+    o.definite = od.definite_signs(logic.build_worlds(logic.load_config(), {k: list(v) for k, v in json.loads((ROOT / "models" / "class_names.json").read_text(encoding="utf-8")).items()}))
     if not o.check_available():
         sys.exit(f"Ollama is not running at {a.url} or the model {a.model} is not there (ollama pull {a.model}): nothing measured")
     t = od.Orderer(url=a.url, model=a.model, timeout=60.0).order(["أب", "يفتح", "باب"])           # the first request loads the model: reported, not counted
@@ -73,31 +74,44 @@ def main():
     diff = [x for x in ok if not x["same"]]
     inv = [x for x in fb if not x["r"].reason.startswith("no answer")]
     judged = json.loads(Path(a.judged).read_text(encoding="utf-8")) if Path(a.judged).exists() else {}
-    wrong = [x for x in diff if judged.get(x["name"], "wrong") == "wrong"]                 # not judged = counted as wrong (the careful side)
-    before = json.loads(Path(a.before).read_text(encoding="utf-8")) if Path(a.before).exists() else None
+    wrong = [x for x in diff if judged.get("v3", {}).get(x["name"], "wrong") == "wrong"]             # not judged = counted as wrong (the careful side)
+    cur_rows = [dict(name=x["name"], signs=" + ".join(x["words"]), answer=x["r"].text or x["r"].reason, check="passed" if x["r"].status == "ok" else "failed", seconds=x["r"].ms / 1000,
+                     reference=x["ref"], mark="REVIEW" if x["r"].status == "ok" and not x["same"] else "", fixed=bool(x["r"].fixed)) for x in res]
+
+    def stats(rows, tag):
+        okr = [r for r in rows if r["check"] == "passed"]
+        dif = [r for r in okr if r["mark"] == "REVIEW"]
+        return dict(ok=len(okr), same=len(okr) - len(dif), diff=len(dif), wrong=sum(judged.get(tag, {}).get(r["name"], "wrong") == "wrong" for r in dif), fallback=len(rows) - len(okr),
+                    fixed=sum(bool(r.get("fixed")) for r in rows), median=statistics.median(r["seconds"] for r in rows))
+    versions = []
+    for label, path, tag in (("v1: first prompt", a.before, "v1"), ("v2: 8 examples + order and gender checks", str(Path(a.before).with_name("qwen_sentences_v2.json")), "v2")):
+        if Path(path).exists():
+            versions.append((label, stats(json.loads(Path(path).read_text(encoding="utf-8"))["rows"], tag), json.loads(Path(path).read_text(encoding="utf-8"))["rows"]))
+    versions.append(("v3: + ال check and automatic gender fix (now)", stats(cur_rows, "v3"), cur_rows))
     cmp_lines = []
-    if before:
-        b = before["rows"]
-        b_ok = [r for r in b if r["check"] == "passed"]
-        b_diff = [r for r in b_ok if r["mark"] == "REVIEW"]
-        b_wrong = [r for r in b_diff if judged.get("before " + r["name"], "wrong") == "wrong"]
-        caught = [r for r in b_diff if od.validate([w.strip() for w in r["signs"].split("+")], r["answer"])[0] is None]
-        b_med = statistics.median([r["seconds"] for r in b if not r["answer"].startswith("*(signs") or "is not in" in r["answer"]]) if b else float("nan")
+    if len(versions) > 1:
+        col = lambda f: " | ".join(f(st) for _, st, _ in versions)
+        v1rows = versions[0][2]
+        caught = [r for r in v1rows if r["check"] == "passed" and r["mark"] == "REVIEW" and od.validate([w.strip() for w in r["signs"].split("+")], r["answer"], definite=o.definite)[0] is None]
         cmp_lines = [
             "## Before and after (the same 35 combinations)\n",
-            "Before = the first version: a prompt with 2 examples and a check that only looked for the signs and for extra words. "
-            "After = a prompt with 8 examples (none of them is one of the 35; three versions of the examples were tried on these same 35 and this one is the best, so the numbers are a little optimistic) and two more checks of the program: the first noun of the signs comes before the second "
-            "(the one who acts before the object), and the verb starts with ت for a woman (أم أخت بنت جدة خالة عمة شابة ابنة) and with ي for a man. If a check fails, the signs are shown as they are.\n",
-            "| | before | after |\n|---|---|---|",
-            f"| answers shown to the player (passed all checks) | {len(b_ok)} / 35 | **{len(ok)} / 35** |",
-            f"| equal to the reference | {len(b_ok) - len(b_diff)} | **{len(same)}** |",
-            f"| shown but different from the reference | {len(b_diff)} | **{len(diff)}** |",
-            f"| of these, wrong Arabic (judged by a person: `qwen_judgement.json`) | **{len(b_wrong)}** | **{len(wrong)}** |",
-            f"| went back to the signs | {35 - len(b_ok)} | {len(fb)} |",
-            f"| time per request, median | {b_med:.2f} s | {statistics.median(timed) / 1000:.2f} s |",
+            "> **Important: the examples of the prompt were chosen on these same 35 combinations** (several versions of the examples were tried on them and the best one was kept; "
+            "the examples themselves are never one of the 35). So the numbers of v2 and v3 are a little optimistic: on new sentences expect a bit less.\n",
+            "- **v1**: a prompt with 2 examples; the check looked only for the signs and for added words.",
+            "- **v2**: 8 examples; two more checks: the first noun comes before the second (the one who acts before the object), and the verb starts with ت for a woman "
+            "(أم أخت بنت جدة خالة عمة شابة ابنة) and with ي for a man. A failed check = the signs as they are.",
+            "- **v3** (the final one): one more check, the nouns have ال (not the greetings, not an expression of two words like ابن الأخت, not adjectives / verbs / places); "
+            "and when the subject is a woman and the verb starts with ي, the program changes only that first letter to ت and runs ALL the checks again.\n",
+            "| | " + " | ".join(lbl for lbl, _, _ in versions) + " |", "|---|" + "---|" * len(versions),
+            "| answers shown to the player (passed all checks) | " + col(lambda t: f"{t['ok']} / 35") + " |",
+            "| equal to the reference | " + col(lambda t: str(t["same"])) + " |",
+            "| shown but different from the reference | " + col(lambda t: str(t["diff"])) + " |",
+            "| of these, wrong Arabic (a person's decision: `qwen_judgement.json`) | " + col(lambda t: f"**{t['wrong']}**") + " |",
+            "| went back to the signs | " + col(lambda t: str(t["fallback"])) + " |",
+            "| answers corrected by the program (ي→ت) | " + col(lambda t: "-" if t is versions[0][1] or t is versions[1][1] else str(t["fixed"])) + " |",
+            "| time per request, median | " + col(lambda t: f"{t['median']:.2f} s") + " |",
             "",
-            f"The two new checks alone, applied to the answers of the first version, would have stopped **{len(caught)} of its {len(b_diff)}** answers that differ from the reference "
-            f"(they would have gone back to the signs). The longer prompt costs about {statistics.median(timed) / 1000 - b_med:+.2f} s per request.\n"]
+            f"The checks of v3 alone, applied to the answers of v1, would have stopped {len(caught)} of the {versions[0][1]['diff']} answers of v1 that differ from the reference.\n"]
     out = [f"# Arranging the signs into a sentence with a small language model (optional)\n",
            f"Written by `scripts/qwen_eval.py` on {platform.node() or 'this computer'} ({platform.system()} {platform.release()}); model `{a.model}` in Ollama, `think: false`, "
            f"`temperature: 0`, time limit {a.timeout:g} s, `keep_alive` 30 min. The model is only used to **show and speak** the sentence: the evaluation of the signs never uses it.\n",
@@ -113,7 +127,7 @@ def main():
            "A request is made only after a result or when the free translation is stopped, never while the player records, and it never blocks the page.\n",
            *cmp_lines,
            "## Rule of the check (ordering.validate)\n",
-           "One line of Arabic letters; the first noun comes before the second; a woman as the first noun = the verb starts with ت, a man = ي; every sign is in the sentence (itself, with ال, with a joined preposition و ف ب ل ك, the verb turned feminine ي→ت, a tanween alef); "
+           "One line of Arabic letters; the first noun comes before the second; a woman as the first noun = the verb starts with ت, a man = ي; every sign is in the sentence (itself, with ال, with a joined preposition و ف ب ل ك, the verb turned feminine ي→ت, a tanween alef); the nouns have ال; "
            "any other word must be one of: في على إلى من أن و. Anything else (a new noun, verb, adjective, pronoun, a second line, Latin letters) = the signs are shown as they are, without any error.\n",
            "## Every combination\n",
            "| # | signs | answer | check | time | reference (same rule) | |\n|---|---|---|---|---|---|---|"]
@@ -138,8 +152,7 @@ def main():
     out += ["", "## Limits\n", "- One run, `temperature: 0` (the same answer each time on the same model and the same computer); 35 combinations are a small sample.",
             "- The references are written by one person with the rule above; a different word order can be correct Arabic.",
             "- The check guarantees that no word is invented; it does not guarantee that the sentence means what the signer meant."]
-    Path(a.out).with_suffix(".json").write_text(json.dumps(dict(model=a.model, rows=[dict(name=x["name"], signs=" + ".join(x["words"]), answer=x["r"].text or x["r"].reason, check="passed" if x["r"].status == "ok" else "failed",
-                                                                                          seconds=x["r"].ms / 1000, reference=x["ref"], mark="REVIEW" if x["r"].status == "ok" and not x["same"] else "") for x in res]), ensure_ascii=False, indent=1), encoding="utf-8")
+    Path(a.out).with_suffix(".json").write_text(json.dumps(dict(model=a.model, rows=cur_rows), ensure_ascii=False, indent=1), encoding="utf-8")
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text("\n".join(out) + "\n", encoding="utf-8")
     print(f"\nok {len(ok)}/{len(res)} | fallback {len(fb)} | same as reference {len(same)} | review {len(diff)} | median {statistics.median(timed):.0f} ms p90 {pct(timed, .9):.0f} ms -> {a.out}")

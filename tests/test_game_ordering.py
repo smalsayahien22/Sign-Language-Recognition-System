@@ -327,3 +327,89 @@ def test_the_fifteen_sentences_are_arranged_in_a_file_and_every_sign_is_in_its_s
         text, why = od.validate(signs, fixed[i], strict=False)              # strict=False: a person may add words (يا ...) that the model may not
         assert text is not None, (i, fixed[i], why)
     assert od.load_fixed(root / "no_such_file.json") == {} and od.load_fixed(root / "README.md") == {}
+
+
+# ----------------------------------------------------------------------------- the nouns have ال, the automatic gender fix
+NOUNS = {od.norm(w) for w in ("جار", "صديق", "أب", "باب", "شباك", "بيت", "غرفة", "أم", "ابن", "رجل", "طفل", "سرير", "رضيع", "أسرة")}
+
+
+@pytest.mark.parametrize("words,answer", [
+    ([A, V, B], "يفتح الأب الباب"), (["رجل", "يدخل", "بيت"], "يدخل الرجل إلى البيت"), (["أب", "يبني", "بيت"], "يبني الأب للبيت"),   # ال, ل + ال
+    (["جار", "كريم"], "الجار كريم"),                                          # an adjective is not a noun: no ال
+    (["السلام عليكم", "جار"], "السلام عليكم الجار"),                          # a greeting is kept as it is; the noun has ال
+    (["رجل", "يدخل", "بيت"], "ويدخل الرجل في البيت"),
+])
+def test_the_nouns_have_al(words, answer):
+    assert od.validate(words, answer, definite=NOUNS)[0] is not None
+
+
+@pytest.mark.parametrize("words,answer", [
+    ([A, V, B], "يفتح الأب باب"), (["رجل", "يدخل", "بيت"], "يدخل رجل البيت"), (["أب", "يبني", "بيت"], "يبني الأب بيتاً"),    # a noun without ال (also with the tanween)
+    (["أب", "يبني", "بيت"], "يبني الأب لبيت"),                                # ل + بيت is not ل + ال + بيت
+    (["أب", "يأكل"], "أب يأكل"),
+])
+def test_a_noun_without_al_fails(words, answer):
+    text, why = od.validate(words, answer, definite=NOUNS)
+    assert text is None and "definite" in why
+
+
+def test_al_is_not_asked_when_the_set_is_not_given_or_for_the_sentences_written_by_a_person():
+    assert od.validate([A, V, B], "يفتح الأب باب")[0] is not None                     # no set: not checked (the strictness is the choice of the caller)
+    assert od.validate(["السلام عليكم", "جار"], "السلام عليكم يا جار", strict=False)[0] is not None
+
+
+def test_which_signs_must_have_al(tmp_path):
+    from test_game_sentences import engine
+    e = engine(tmp_path)
+    d = od.definite_signs(e.worlds)
+    for w in ("جار", "صديق", "أب", "رجل", "باب", "غرفة", "رضيع"):                 # the nouns of greetings / relatives / people / home
+        assert od.norm(w) in d, w
+    for w in ("السلام عليكم", "تفضل", "أهلا وسهلا", "شكرا", "يفتح", "كريم", "يمين", "ابن الأخ", "غرفة نوم", "حزين"):    # greetings, verbs, adjectives, places, phrases of two words
+        assert od.norm(w) not in d, w
+
+
+@pytest.mark.parametrize("words,answer,fixed", [
+    (["أم", "يشرب"], "يشرب الأم", "تشرب الأم"), (["شابة", "يسقي"], "يسقي الشابة", "تسقي الشابة"), (["جدة", "يحب", "طفل"], "يحب الجدة الطفل", "تحب الجدة الطفل"),
+    (["أم", "يشرب"], "ويشرب الأم", "وتشرب الأم"), (["أم", "يشرب"], "يَشْرَبُ الأمُّ", "تشرب الأم"),
+])
+def test_only_the_first_letter_of_the_verb_changes(words, answer, fixed):
+    assert od.fix_gender(words, answer) == fixed.replace("الأمُّ", "الأم")
+
+
+def test_nothing_to_fix_when_the_verb_is_already_right_or_it_is_a_man():
+    assert od.fix_gender(["أم", "يشرب"], "تشرب الأم") is None and od.fix_gender(["رجل", "يشرب"], "تشرب الرجل") is None
+
+
+@pytest.mark.parametrize("answer,status,text,fixed", [
+    ("يشرب الأم", "ok", "تشرب الأم", True),                                    # a woman, the verb for a man: corrected, then every check again
+    ("تشرب الأم", "ok", "تشرب الأم", False),                                    # already right: not touched
+    ("يشرب الأم الكبيرة", "fallback", "", False),                               # a new word: the fix does not hide it
+    ("يشرب أم", "fallback", "", False),                                        # corrected, but the noun has no ال: back to the signs
+])
+def test_the_gender_of_the_verb_is_corrected_and_checked_again(answer, status, text, fixed):
+    o = od.Orderer(http=FakeOllama(answer=answer))
+    o.definite = {od.norm("أم")}
+    r = o.order(["أم", "يشرب"])
+    assert (r.status, r.text, r.fixed) == (status, text, fixed)
+
+
+def test_a_man_with_a_feminine_verb_is_not_corrected():
+    o = od.Orderer(http=FakeOllama(answer="تشرب الرجل"))
+    o.definite = {od.norm("رجل")}
+    r = o.order(["رجل", "يشرب"])
+    assert r.status == "fallback" and "gender" in r.reason and not r.fixed
+
+
+def test_the_engine_gives_the_orderer_the_nouns_that_need_al(tmp_path):
+    # why: the check of ال is only as good as the set the engine hands over
+    from test_game_sentences import engine
+    e = engine(tmp_path)
+    e.orderer = od.Orderer(http=FakeOllama())
+    e.orderer.definite = od.definite_signs(e.worlds)
+    assert od.norm("باب") in e.orderer.definite and e.orderer.order(["أب", "يفتح", "باب"]).status == "ok"
+
+
+def test_the_shown_sentence_has_no_vowel_marks():
+    # why: يُنام (passive) is another verb than ينام; the check compares without the marks, so the sentence is shown without them too
+    assert od.validate([A, V, B], "يَفْتَحُ الأَبُ البَابَ")[0] == "يفتح الأب الباب"
+    assert od.Orderer(http=FakeOllama(answer="يُنَامُ الطِّفْلُ")).order(["طفل", "ينام"]).text == "ينام الطفل"

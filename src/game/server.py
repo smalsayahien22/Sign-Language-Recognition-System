@@ -92,6 +92,7 @@ class Engine:
         oc = self.cfg.sentences.get("ordering") or {}
         self.orderer = ordering.Orderer(url=oc.get("url", ordering.DEFAULT_URL), model=oc.get("model", ordering.DEFAULT_MODEL),
                                         timeout=oc.get("timeout_seconds", 8.0), keep_alive=oc.get("keep_alive", "30m"))
+        self.orderer.definite = ordering.definite_signs(self.worlds)          # the nouns must have ال in the arranged sentence
         self.preview = preview or self.settings.preview                      # what the player sees: "mirror" | "normal" (display only)
         # the frame is flipped before MediaPipe when exactly one of cli_flip / cal_flip is true. cal_flip = the camera calibration (a normal camera is flipped: the
         # picture of the dataset is a mirror picture, and there its signers' moving hand is on the right half). cli_flip = an EXTRA flip for a LEFT-handed player:
