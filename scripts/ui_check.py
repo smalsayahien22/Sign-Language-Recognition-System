@@ -468,12 +468,13 @@ setTimeout(() => {
         $('free-undo').click(); $('free-clear').click(); F.cmdUndo = lastCmd('free_undo'); F.cmdClear = lastCmd('free_clear');
         // speaking: the Arabic voice of the device when there is one, else the recorded words one after the other
         const played = []; window.Audio = function (src) { this.src = src; played.push(src); this.play = () => { setTimeout(() => this.onended && this.onended(), 0); return Promise.resolve(); }; };
+        tick(fstate({ words: W, text: 'أب يفتح' }));                                         // (not listening: the speech is forbidden while it listens)
         speechSynthesis.getVoices = () => [];                                              // a device without an Arabic voice
-        F.noVoice = speak('أب يفتح', ['0195', '0169']); await wait(60); F.files = played.map((x) => x.split('/').slice(-2).join('/'));
+        F.noVoice = Speech.speak('أب يفتح', ['0195', '0169']); await wait(60); F.files = played.map((x) => x.split('/').slice(-2).join('/'));
         const said = {}; window.SpeechSynthesisUtterance = function (t) { this.text = t; };
         const realVoices = speechSynthesis.getVoices;
         speechSynthesis.getVoices = () => [{ name: 'Microsoft Hoda', lang: 'en-US' }, { name: 'Microsoft Naayf - Arabic (Saudi)', lang: 'ar-SA' }]; speechSynthesis.speak = (u) => { said.text = u.text; said.lang = u.lang; said.voice = u.voice && u.voice.name; said.rate = u.rate; };
-        F.voice = speak('أب يفتح', ['0195', '0169']); F.said = said; F.voiceText = txt('free-voice');
+        F.voice = Speech.speak('أب يفتح', ['0195', '0169']); voiceNote(); F.said = said; F.voiceText = txt('free-voice');
         tick(fstate({ words: W, text: 'أب يفتح' })); F.speakOn = !$('free-speak').disabled; $('free-speak').click();
         F.back = (() => { $('free-back').click(); return { home: vis('screen-home') }; })();
         // --- word by word (the default): the next word between two words, the settings switch, the camera that is used, an error shown to the player
@@ -496,6 +497,40 @@ setTimeout(() => {
         showResult({ invalid: true, error: 'ValueError: x', message: 'صار خطأ بتقييم الجملة: ما انخسر قلب. حاول مرة ثانية.', success: false, stars: 0, points: 0, top3: [], diagnostics: sample.diagnostics, round: sround({}) });
         S.errorBanner = { text: txt('banner'), cls: $('banner').className };
         tick(base({ round: null })); S.camHidden = !vis('sent-cam');
+
+        // --- speaking: the speak buttons, nothing while recording, the voice or the recordings, the setting "speak the word when it appears" (off by default)
+        const K = {}, spoke = [], files = [], cancels = [];
+        let voices = [{ name: 'Microsoft Naayf', lang: 'ar-SA' }];
+        class FakeUtter { constructor(t) { this.text = t; } }
+        class FakeAudio { constructor(u) { this.src = u; files.push(u); } play() { setTimeout(() => this.onended && this.onended(), 0); return Promise.resolve(); } pause() {} }
+        Speech.state.env = { synth: { getVoices: () => voices, speak: (u) => spoke.push(u.text), cancel: () => cancels.push(1) }, Utter: FakeUtter, Audio: FakeAudio };
+        const lastSpoke = () => spoke[spoke.length - 1];
+        tick(base({ round: null })); tick(base({}));
+        K.btnWord = vis('word-speak') && $('word-speak').textContent.includes('استمع') && !!$('word-speak').querySelector('svg') && !$('word-speak').disabled;
+        $('word-speak').click(); K.word = lastSpoke();
+        tick(base({ phase: 'countdown', time_left: 2 })); K.cdDisabled = $('word-speak').disabled; const n0 = spoke.length; $('word-speak').click(); K.cdNothing = spoke.length === n0 && Speech.speakWord({ id: 'x', ar: 'س' }) === 'blocked';
+        tick(base({ phase: 'recording', time_left: 3 })); K.recBlocked = Speech.blocked() && Speech.speak('كلمة', ['1']) === 'blocked';
+        tick(base({ phase: 'idle' })); K.cancelledOnBlock = cancels.length > 0;
+        tick(sbase({})); $('word-speak').click(); K.sentence = lastSpoke();
+        K.sentBtns = [...$('sent-speak').querySelectorAll('button')].map((b) => b.textContent.replace(/\s+/g, ' ').trim()); K.sentIcons = $('sent-speak').querySelectorAll('button svg').length; K.sentShown = vis('sent-speak');
+        $('sent-speak').querySelectorAll('button')[1].click(); K.sentWord = lastSpoke();
+        tick(sbase({ phase: 'countdown', time_left: 2 })); K.sentOff = [...$('sent-speak').querySelectorAll('button')].every((b) => b.disabled);
+        tick(sbase({})); K.sentOn = [...$('sent-speak').querySelectorAll('button')].every((b) => !b.disabled);
+        tick(base({ round: null })); K.sentHidden = !vis('sent-speak');
+        voices = []; files.length = 0; const wsent = __S_PARTS__;
+        K.noVoice = Speech.speakSentence(wsent, null); await wait(40); K.files = files.map((u) => u.split('/').slice(-2).join('/')); K.wantFiles = wsent.map((w) => 'words_audio/' + w.id + '.wav');
+        voices = [{ name: 'v', lang: 'ar-SA' }]; Speech.speakSentence(wsent, 'جملة مرتّبة'); K.qwen = lastSpoke();
+        tick(base({ round: null })); const n1 = spoke.length; tick(prac({})); K.autoOff = spoke.length === n1;
+        tick(base({ round: null })); tick(prac({ auto_speak: true })); K.autoOn = lastSpoke();
+        tick(sbase({ auto_speak: true, round: sround({ attempts: 9 }) })); K.autoSent = lastSpoke();
+        tick(base({ round: null })); $('go-learn').click(); await wait(80); document.querySelector('#learn-words .lw').click(); await wait(20);
+        K.learnBtn = vis('learn-speak') && !$('learn-speak').disabled; $('learn-speak').click(); K.learn = [lastSpoke(), document.querySelector('#learn-words .lw .lar').textContent];
+        tick(base({ round: null })); drawResult(rnd({ status: 'won', stars: {} })); K.resBtns = document.querySelectorAll('#res-words .mini-speak').length; K.resWant = worldById('__WORLD_ID__').words.length;
+        document.querySelector('#res-words .mini-speak').click(); K.res = [lastSpoke(), worldById('__WORLD_ID__').words[0].ar];
+        tick(base({ round: null, auto_speak: true })); K.setOn = [$('as-on').classList.contains('on'), $('as-off').classList.contains('on')];
+        tick(base({ round: null, auto_speak: false })); K.setOff = [$('as-on').classList.contains('on'), $('as-off').classList.contains('on')];
+        $('as-on').click(); $('as-off').click(); K.cmds = sentCmds().filter((m) => m.cmd === 'set_auto_speak');
+        out.speech = K;
         out.sentences = S; out.free = F;
         out.profiles = P;
         document.body.insertAdjacentHTML('beforeend', '<pre id="out">' + JSON.stringify(out) + '</pre>');
@@ -523,6 +558,7 @@ SCREENS = {
     "practice": "loadProfiles().then(() => { backTo = 'learn'; tick(prac({ phase: 'result' })); showResult({ ...sample, practice: true, points: 0, round: prac({}).round }); tick(prac({ phase: 'result' })); setTimeout(() => { ref.playing = false; clearTimeout(ref.timer); showRefFrame(8); drawRefButtons(); }, 500); });",
     "progress": "loadProfiles().then(() => { tick(base({ round: null })); $('go-progress').click(); });",
     "settings": "tick(base({ round: null })); $('gear').click();",
+    "speak_settings": "tick(base({ round: null, auto_speak: true })); $('gear').click();",
     "calibration": "tick(base({ round: null, calibration: { show: true, active: true, stage: 'holding', progress: 0.5, message: 'ممتاز، خلّيها فوق…' } }));",
     "confirm": "loadProfiles().then(() => { tick(base({ round: null })); openWho(); document.querySelectorAll('.who-card')[1].querySelectorAll('.icon-btn')[1].click(); });",
     "play_recording": "tick(base({ phase: 'recording', time_left: 3.0 }));",
@@ -564,7 +600,8 @@ def page(tests, mocks_html):
     css = "".join((WEB / n).read_text(encoding="utf-8").replace("/static/", uri) for n in ("theme.css", "style.css"))
     html = html.replace('<link rel="stylesheet" href="/static/theme.css">\n', "").replace('<link rel="stylesheet" href="/static/style.css">', "<style>" + css + "</style>")
     js = (WEB / "app.js").read_text(encoding="utf-8").replace("/static/", uri)
-    return html.replace('<script src="/static/app.js"></script>', mocks_html + "<script>" + js + "</script><script>" + tests + "</script>")
+    speech = (WEB / "speech.js").read_text(encoding="utf-8")
+    return html.replace('<script src="/static/speech.js"></script>\n<script src="/static/app.js"></script>', mocks_html + "<script>" + speech + "</script><script>" + js + "</script><script>" + tests + "</script>")
 
 
 def edge_path():
@@ -716,6 +753,13 @@ def main():
         "word by word: a window per word with خلصت الكلمة; between two words 'the next word' with a short count and its reference": S["wbwWin"]["start"] == "خلصت الكلمة" and not S["wbwWin"]["startOff"] and "كلمة 1/3" in S["wbwWin"]["liveText"]
                       and S["wbwGap"]["overlay"] and S["wbwGap"]["next"] and S["wbwGap"]["number"] == "2" and S["wbwGap"]["liveText"] == "جاهز للكلمة 2/3" and S["wbwGap"]["ref"] == wd[1] and S["wbwGap"]["startOff"] and S["wbwGap"]["start"] == "استنّى الكلمة الجاية"
                       and S["wbwGap"]["chips"] == ["done", "cur", ""] and S["wbwGo"]["overlay"] == "ابدأ!" and S["wbwGo"]["start"] == "خلصت الكلمة" and not S["wbwGo"]["startOff"],
+        "speak buttons: one beside the word; it speaks the word (the Arabic voice)": o["speech"]["btnWord"] and o["speech"]["word"] == PLAY.ar,
+        "speaking is forbidden in the countdown and while recording (button off, nothing spoken, the speech is cancelled)": o["speech"]["cdDisabled"] and o["speech"]["cdNothing"] and o["speech"]["recBlocked"] and o["speech"]["cancelledOnBlock"],
+        "sentences: the button speaks the whole sentence, a small button per word speaks that word, they are off while counting": o["speech"]["sentence"] == S3.ar and o["speech"]["sentShown"] and o["speech"]["sentBtns"] == [w["ar"] for w in S3.parts] and o["speech"]["sentIcons"] == len(S3.parts) and o["speech"]["sentWord"] == S3.parts[1]["ar"] and o["speech"]["sentOff"] and o["speech"]["sentOn"] and o["speech"]["sentHidden"],
+        "no Arabic voice: the recordings of the words in order; the optional ordered text (the place for Qwen) is spoken when given": o["speech"]["noVoice"] == "files" and o["speech"]["files"] == o["speech"]["wantFiles"] and o["speech"]["qwen"] == "جملة مرتّبة",
+        "auto speak: off by default, on speaks the new word and the new sentence": o["speech"]["autoOff"] and o["speech"]["autoOn"] == PRAC.ar and o["speech"]["autoSent"] == S3.ar,
+        "learning page and result screen have their speak button; the setting is marked and sends set_auto_speak": o["speech"]["learnBtn"] and o["speech"]["learn"][0] == o["speech"]["learn"][1] and o["speech"]["resBtns"] == o["speech"]["resWant"] and o["speech"]["res"][0] == o["speech"]["res"][1]
+                      and o["speech"]["setOn"] == [True, False] and o["speech"]["setOff"] == [False, True] and o["speech"]["cmds"] == [{"cmd": "set_auto_speak", "on": True}, {"cmd": "set_auto_speak", "on": False}],
         "sentence mode in the settings: both choices, the one in use is marked, they send the command; the map rule follows the mode": S["setWbw"] == [True, False] and S["setCont"] == [False, True]
                       and S["cmdMode"] == [dict(cmd="set_sentence_mode", mode="word_by_word"), dict(cmd="set_sentence_mode", mode="continuous")] and "الكلمة الجاية" in S["levelsRule"] and "نزّل إيديك" in S["levelsRuleC"],
         "an error while judging a sentence is shown as a warning with the reason, not as a lost heart": "صار خطأ بتقييم الجملة" in S["errorBanner"]["text"] and "warn" in S["errorBanner"]["cls"] and "كراك" not in S["errorBanner"]["text"],
@@ -724,7 +768,7 @@ def main():
         "free translation: a red frame blocks start; the countdown shows the number and the button turns to وقّف": F["red"]["startOff"] and "bad" in F["red"]["box"] and F["red"]["msg"] == "قرّب شوي" and F["count"]["shown"] and F["count"]["overlay"] == "3"
                       and F["count"]["start"] == "وقّف" and not F["count"]["startOff"] and F["count"]["msg"] == "نزّل إيديك واستنّى…",
         "free translation running: the words with their confidence, the unsure sign with 3 choices, the recording dot": F["run"]["overlay"] and F["run"]["rec"] and F["run"]["start"] == "وقّف" and F["run"]["chips"] == ["أب93%", "يفتح71%"]
-                      and F["run"]["pending"] and "38%" in F["run"]["pendText"] and F["run"]["alts"] == 3 and not F["run"]["altsBox"] and not F["run"]["undoOff"] and not F["run"]["speakOff"] and "recording" in F["run"]["box"],
+                      and F["run"]["pending"] and "38%" in F["run"]["pendText"] and F["run"]["alts"] == 3 and not F["run"]["altsBox"] and not F["run"]["undoOff"] and F["run"]["speakOff"] and "recording" in F["run"]["box"],
         "free translation: choosing a guess adds it, a word can be replaced by its other guesses": F["cmdAdd"] == dict(cmd="free_add", word="0303") and F["sel"]["altsBox"] and F["sel"]["alts"] == ["يقفل 20%", "يبني 5%"] and F["sel"]["sel"] == 1
                       and F["cmdReplace"] == dict(cmd="free_replace", index=1, word="0170"),
         "free translation: وقّف, تراجع, مسح send their commands": F["cmdStop"] == dict(cmd="free_stop") and F["cmdUndo"] == dict(cmd="free_undo") and F["cmdClear"] == dict(cmd="free_clear"),

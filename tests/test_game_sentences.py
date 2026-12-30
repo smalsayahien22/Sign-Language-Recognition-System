@@ -995,3 +995,18 @@ def test_personal_level_and_times_in_seconds():
     a, b = sl.params_in_seconds(30.0), sl.params_in_seconds(22.5)
     assert (a.end_frames, a.still_frames, a.max_frames, a.pre_roll, a.start_frames) == (9, 27, 240, 5, 3) and (b.end_frames, b.still_frames, b.max_frames) == (7, 21, 180)
     assert sl.params_in_seconds(22.5).move_thr == 0.015 and sl.params_in_seconds(1.0).max_frames >= 30
+
+
+def test_the_auto_speak_setting_goes_through_the_state_and_the_command(tmp_path):
+    # why: the page reads state["auto_speak"]; the command stores it in the settings of the player (off by default, only true / false)
+    from game import settings as gset
+    e = engine(tmp_path)
+    e.settings = gset.SettingsStore(tmp_path / "settings.json")
+    assert e._auto_speak() is False
+    assert e.handle(dict(cmd="set_auto_speak", on=True)) is None and e._auto_speak() is True and gset.SettingsStore(tmp_path / "settings.json").auto_speak is True
+    assert e.handle(dict(cmd="set_auto_speak", on="yes"))["type"] == "error" and e._auto_speak() is True
+    e.handle(dict(cmd="set_auto_speak", on=False))
+    assert e._auto_speak() is False
+    e.settings = None                                                    # no settings file (tests, single run): kept in the engine only
+    e.handle(dict(cmd="set_auto_speak", on=True))
+    assert e._auto_speak() is True

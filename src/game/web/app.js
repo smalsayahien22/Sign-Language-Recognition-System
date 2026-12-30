@@ -211,6 +211,7 @@ function drawSegments(r) {
 function render(s) {
   if (!s) { show(view); return; }
   lastState = s;
+  if (Speech.blocked()) { if (!prev.muted) Speech.stop(); prev.muted = true; } else prev.muted = false;
   if (view === "free") drawFree(s);
   const pts = s.total_points;
   $("who-chip").hidden = !s.profile; $("who-name").textContent = s.profile ? s.profile.name : "";
@@ -220,7 +221,7 @@ function render(s) {
   drawSettings(s);
   const r = s.round;
   if (!r) {
-    $("sent-cam").hidden = true;
+    $("sent-cam").hidden = true; $("sent-speak").hidden = true; prev.spKey = null; prev.autoKey = null; sentRefFor = null;
     clearTimeout(endTimer); endTimer = null; endShown = false; prev.word = null; prev.hearts = null; prev.roundKey = null;
     if (view === "play" || view === "result") {
       view = backTo;
@@ -251,8 +252,9 @@ function render(s) {
   $("word-label").textContent = isSent ? "اعمل الجملة" : "اعمل إشارة";
   if (r.word) {
     $("word").textContent = r.word.ar; $("challenge").hidden = !r.word.challenge;
-    if (!isSent) { $("ref-word").textContent = r.word.ar; if (prev.word !== r.word.id) { prev.word = r.word.id; loadReference(r.word.id); } }
+    if (!isSent) { $("ref-word").textContent = r.word.ar; if (prev.word !== r.word.id) { prev.word = r.word.id; loadReference(r.word.id); autoSpeak("w:" + r.word.id + ":" + r.attempts, () => Speech.speakWord(r.word)); } }
   }
+  $("word-speak").disabled = Speech.blocked();
   const running = ["countdown", "recording", "evaluating"].includes(s.phase);
   drawSentence(s, r);
   $("sent-cam").hidden = !isSent; if (isSent) $("sent-cam").textContent = camLine(s);
@@ -316,6 +318,7 @@ function drawSettings(s) {
   const mirror = s.preview !== "normal";
   $("preview-toggle").textContent = "العرض: " + (mirror ? "مرآة" : "عادي");
   $("pv-mirror").classList.toggle("on", mirror); $("pv-normal").classList.toggle("on", !mirror);
+  $("as-on").classList.toggle("on", !!s.auto_speak); $("as-off").classList.toggle("on", !s.auto_speak);
   const wbw = s.sentence_mode !== "continuous";
   $("sm-word").classList.toggle("on", wbw); $("sm-cont").classList.toggle("on", !wbw);
   const p = s.camera_profile || {};
@@ -358,11 +361,13 @@ function drawCameras(s) {
 }
 $("cam-refresh").onclick = () => send({ cmd: "refresh_cameras" });
 $("preview-toggle").onclick = () => send({ cmd: "set_preview", mode: lastState && lastState.preview === "normal" ? "mirror" : "normal" });
+$("as-on").onclick = () => send({ cmd: "set_auto_speak", on: true });
+$("as-off").onclick = () => send({ cmd: "set_auto_speak", on: false });
 $("sm-word").onclick = () => send({ cmd: "set_sentence_mode", mode: "word_by_word" });
 $("sm-cont").onclick = () => send({ cmd: "set_sentence_mode", mode: "continuous" });
 $("pv-mirror").onclick = () => send({ cmd: "set_preview", mode: "mirror" });
 $("pv-normal").onclick = () => send({ cmd: "set_preview", mode: "normal" });
-$("gear").onclick = () => { $("settings").hidden = false; };
+$("gear").onclick = () => { voiceNote(); $("settings").hidden = false; };
 $("settings-close").onclick = () => { $("settings").hidden = true; };
 $("recal").onclick = () => { send({ cmd: "start_calibration" }); $("settings").hidden = true; };
 $("calib-skip").onclick = () => send({ cmd: "skip_calibration" });
@@ -455,8 +460,9 @@ function drawResult(r) {
   const failing = r.status === "lost" ? (w.words[r.progress[0]] || {}).id : null;
   $("res-words").innerHTML = w.words.map((x) => {
     const ok = r.stars[x.id] > 0, no = x.id === failing;
-    return `<div class="rw ${ok ? "ok" : no ? "no" : "na"}"><span>${x.ar}</span><span>${ok ? "✓" : no ? "✗" : "—"}</span></div>`;
+    return `<div class="rw ${ok ? "ok" : no ? "no" : "na"}"><span class="rw-w"><button type="button" class="btn3d btn-secondary mini-speak" data-id="${esc(x.id)}" aria-label="استمع: ${esc(x.ar)}">${SPK}</button><span>${x.ar}</span></span><span>${ok ? "✓" : no ? "✗" : "—"}</span></div>`;
   }).join("");
+  $("res-words").querySelectorAll(".mini-speak").forEach((b) => { b.onclick = () => { const x = w.words.find((y) => y.id === b.dataset.id); if (x) { if (x.parts) Speech.speakSentence(x.parts, null); else Speech.speakWord(x); } }; });
   const isS = w.kind === "sentences";
   $("res-h").textContent = isS ? "جملك بهالعالم" : "كلماتك بهالعالم"; $("st-words-l").textContent = isS ? "جمل صح" : "كلمات صح";
   if (isS) { $("res-points").textContent = `${r.progress[0]} من ${n} جملة – +${count(r.points, "point")}`; $("res-score-note").textContent = `${got} من ${3 * n} نجمة (السكور = نسبة النجوم اللي كسبتها)`; }
@@ -746,13 +752,19 @@ function drawLearn() {
   }
   const cur = w.words.find((x) => x.id === learnWord);
   $("learn-pick").textContent = cur ? (cur.en && cur.en !== cur.ar ? `${cur.ar} (${cur.en})` : cur.ar) : "اختار كلمة لتشوف إشارتها";
-  $("learn-ref-slot").hidden = !cur; $("learn-practice").disabled = !cur;
+  $("learn-ref-slot").hidden = !cur; $("learn-practice").disabled = !cur; $("learn-speak").disabled = !cur;
 }
 function pickLearnWord(id) {
   learnWord = id; drawLearn();
   const x = worldById(learnWorld).words.find((y) => y.id === id);
   $("ref-word").textContent = x.ar; loadReference(id);
+  autoSpeak("l:" + id + ":" + Date.now(), () => Speech.speakWord(x));
 }
+$("word-speak").onclick = () => {
+  const r = lastState && lastState.round; if (!r) return;
+  if (r.kind === "sentences" && r.sentence) Speech.speakSentence(r.sentence.words, null); else if (r.word) Speech.speakWord(r.word);
+};
+$("learn-speak").onclick = () => { const x = learnWord && worldById(learnWorld).words.find((y) => y.id === learnWord); if (x) Speech.speakWord(x); };
 $("go-learn").onclick = () => openLearn();
 $("learn-back").onclick = () => goto("home");
 $("learn-practice").onclick = () => { if (!learnWord) return; backTo = "learn"; endShown = false; lastRes = null; $("banner").hidden = true; send({ cmd: "start_practice", word: learnWord }); };
@@ -773,9 +785,10 @@ function drawSentence(s, r) {
   $("sent-words").hidden = !on; $("sent-rule").hidden = !on;
   if (on) $("sent-rule").textContent = s.sentence_mode === "continuous" ? 'نزّل إيديك لحظة بين كل كلمة والثانية. بعد ما تخلّص كل الكلمات اضغط "خلصت".'
     : 'أشّر كل كلمة لما يظهر "ابدأ!"، وبين الكلمات استنّى "الكلمة الجاية". "خلصت" بتنهي نافذة الكلمة بدري.';
-  if (!on) { $("sent-live").hidden = true; $("sent-result").hidden = true; prev.sentRefId = null; return; }
+  $("sent-speak").hidden = !on;
+  if (!on) { $("sent-live").hidden = true; $("sent-result").hidden = true; prev.sentRefId = null; prev.spKey = null; return; }
   const sid = r.sentence.id, words = r.sentence.words, live = s.sentence_live, running = ["countdown", "recording", "evaluating"].includes(s.phase);
-  if (sentRefFor !== sid) { sentRefFor = sid; sentRef = 0; }
+  if (sentRefFor !== sid) { sentRefFor = sid; sentRef = 0; autoSpeak("s:" + sid + ":" + r.attempts, () => Speech.speakSentence(words, null)); }
   if (live && live.stage === "recording") sentRef = Math.min(live.current, words.length) - 1;               // the reference follows the word that is next
   const det = s.phase === "result" && lastRes && lastRes.sentence && lastRes.target && lastRes.target.id === sid ? lastRes.sentence : null;
   $("sent-words").innerHTML = words.map((w, i) => {
@@ -786,6 +799,13 @@ function drawSentence(s, r) {
     return `<button type="button" class="${cls}" role="listitem" data-i="${i}" ${running ? "disabled" : ""}><b>${i + 1}</b><span>${esc(w.ar)}</span>${det ? `<i>${det.words[i].ok ? "✓" : "✗"}</i>` : ""}</button>`;
   }).join("");
   $("sent-words").querySelectorAll(".sw").forEach((b) => { b.onclick = () => { sentRef = Number(b.dataset.i); drawSentence(lastState, r); }; });
+  const sp = $("sent-speak"), spKey = sid + ":" + running;
+  sp.hidden = false;
+  if (prev.spKey !== spKey) {
+    prev.spKey = spKey;
+    sp.innerHTML = words.map((w, i) => `<button type="button" class="btn3d btn-secondary small-btn" data-i="${i}" aria-label="استمع: ${esc(w.ar)}" ${running ? "disabled" : ""}>${SPK} ${esc(w.ar)}</button>`).join("");
+    sp.querySelectorAll("button").forEach((b) => { b.onclick = () => Speech.speakWord(words[Number(b.dataset.i)]); });
+  }
   const cur = words[Math.max(0, Math.min(sentRef, words.length - 1))];
   if (prev.sentRefId !== sid + ":" + cur.id) { prev.sentRefId = sid + ":" + cur.id; $("ref-word").textContent = cur.ar; loadReference(cur.id); }
   const lv = $("sent-live");
@@ -805,41 +825,29 @@ function drawSentence(s, r) {
 }
 
 // ------------------------------------------------------------------ free translation: the signs become a text that can be spoken
-const tts = { voice: null };
-function pickVoice() {
-  const v = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
-  tts.voice = v.find((x) => /^ar/i.test(x.lang)) || null;
-  $("free-voice").textContent = tts.voice ? `الصوت: ${tts.voice.name}` : "ما في صوت عربي بالجهاز: بنشغّل تسجيلات الكلمات وحدة ورا وحدة.";
-  return tts.voice;
+const SPK = '<svg class="spk-i" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>';                    // the speaker icon (drawn in the text colour, no emoji)
+// (the speaking itself lives in speech.js: Speech.speak / speakWord / speakSentence, with the Arabic voice of the system or the recordings of the words)
+function voiceNote() {
+  const name = Speech.voiceName(), t = name ? `الصوت: ${name}` : "ما في صوت عربي بالجهاز: بنشغّل تسجيلات الكلمات وحدة ورا وحدة.";
+  $("free-voice").textContent = t; $("voice-note").textContent = t;
+  return name;
 }
-if (window.speechSynthesis) { speechSynthesis.onvoiceschanged = pickVoice; }
-let speakTimer = null;
-function playWords(ids) {                                           // the fallback: a recording of every word (src/game/web/words_audio), one after the other
-  let i = 0;
-  const next = () => { if (i >= ids.length) return; const a = new Audio(`/static/words_audio/${ids[i++]}.wav`); a.onended = next; a.onerror = next; const p = a.play(); if (p && p.catch) p.catch(next); };
-  next();
-}
-function speak(text, ids) {
-  if (!text) return "";
-  const v = pickVoice();
-  if (v) {
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.voice = v; u.lang = v.lang; u.rate = 0.9;
-    speechSynthesis.speak(u);
-    return "voice";
-  }
-  playWords(ids);
-  return "files";
+Speech.onvoice = voiceNote;
+// nothing is spoken while the player has to concentrate: the countdown, the recording, the judging, the free translation while it listens
+Speech.guard = () => !!lastState && (["countdown", "recording", "evaluating"].includes(lastState.phase) || !!(lastState.free && lastState.free.active));
+function autoSpeak(key, fn) {                                         // "speak the word when it appears" (a setting, off by default): once per word
+  if (prev.autoKey === key) return;
+  prev.autoKey = key;
+  if (lastState && lastState.auto_speak) fn();
 }
 let freeSel = null;
-const freeOpen = () => { prev.freeKey = null; freeSel = null; goto("free"); drawSilhouette(); pickVoice(); if (lastState) drawFree(lastState); };
+const freeOpen = () => { prev.freeKey = null; freeSel = null; goto("free"); drawSilhouette(); voiceNote(); if (lastState) drawFree(lastState); };
 $("go-free").onclick = freeOpen;
 $("free-back").onclick = () => { if (lastState && lastState.free && lastState.free.active) send({ cmd: "free_stop" }); goto("home"); };
 $("free-start").onclick = () => send({ cmd: lastState && lastState.free && lastState.free.active ? "free_stop" : "free_start" });
 $("free-undo").onclick = () => { freeSel = null; send({ cmd: "free_undo" }); };
 $("free-clear").onclick = () => { freeSel = null; send({ cmd: "free_clear" }); };
-$("free-speak").onclick = () => { const f = lastState && lastState.free; if (f && f.words.length) speak(f.text, f.words.map((w) => w.id)); };
+$("free-speak").onclick = () => { const f = lastState && lastState.free; if (f && f.words.length) Speech.speakSentence(f.words, f.ordered_text || null); };
 function drawFree(s) {
   const f = s.free || { words: [], pending: null, active: false, stage: "off", time_left: 0, recording: false, text: "" };
   const box = $("free-box");
@@ -857,7 +865,7 @@ function drawFree(s) {
   const st = $("free-start");
   st.textContent = f.active ? "وقّف" : "ابدأ"; st.disabled = !f.active && !s.ready.ok;
   const any = f.words.length > 0 || !!f.pending;
-  $("free-undo").disabled = !any; $("free-clear").disabled = !any; $("free-speak").disabled = !f.words.length;
+  $("free-undo").disabled = !any; $("free-clear").disabled = !any; $("free-speak").disabled = !f.words.length || f.active;
   const key = JSON.stringify([f.words.map((w) => [w.id, w.manual]), f.pending && f.pending.alts.map((a) => a.id), freeSel, f.active]);
   if (prev.freeKey === key) return;
   prev.freeKey = key;
@@ -948,3 +956,4 @@ $("prog-export").onclick = async () => {
   box.hidden = false;
 };
 connect();
+voiceNote();

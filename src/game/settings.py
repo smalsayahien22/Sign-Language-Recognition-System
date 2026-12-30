@@ -2,6 +2,7 @@
 
     {"preview": "mirror" | "normal",
      "sentence_mode": "word_by_word" | "continuous" | null,   how the sentences world records (null = the default of game_config.json)
+     "auto_speak": false,                                  speak every word when it appears (off by default; never during the countdown / recording)
      "camera_name": "UGREEN Camera",                       the camera the player chose, BY NAME (the index changes when it is unplugged)
      "cameras": {"<camera key>": {"raw_mirrored": true|false|null, "flip_input": bool, "skipped": bool, "dataset_view": "...", "at": "2026-..."}}}
 
@@ -28,7 +29,7 @@ def camera_key(name, size):
 class SettingsStore:
     def __init__(self, path=None):
         self.path = Path(path or DEFAULT_SETTINGS)
-        self.data = dict(preview="mirror", camera_name=None, cameras={}, sentence_mode=None)
+        self.data = dict(preview="mirror", camera_name=None, cameras={}, sentence_mode=None, auto_speak=False)
         if self.path.exists():
             try:
                 d = json.loads(self.path.read_text(encoding="utf-8"))
@@ -36,6 +37,8 @@ class SettingsStore:
                     self.data["preview"] = d["preview"]
                 if d.get("sentence_mode") in SENTENCE_MODES:
                     self.data["sentence_mode"] = d["sentence_mode"]
+                if isinstance(d.get("auto_speak"), bool):
+                    self.data["auto_speak"] = d["auto_speak"]
                 if isinstance(d.get("camera_name"), str) and d["camera_name"]:
                     self.data["camera_name"] = d["camera_name"]
                 if isinstance(d.get("cameras"), dict):
@@ -61,6 +64,16 @@ class SettingsStore:
         if mode not in SENTENCE_MODES:
             raise ValueError(f"sentence mode must be one of {SENTENCE_MODES}")
         self.data["sentence_mode"] = mode
+        self.save()
+
+    @property
+    def auto_speak(self):
+        return bool(self.data.get("auto_speak", False))
+
+    def set_auto_speak(self, on):
+        if not isinstance(on, bool):
+            raise ValueError("auto_speak must be true or false")
+        self.data["auto_speak"] = on
         self.save()
 
     @property

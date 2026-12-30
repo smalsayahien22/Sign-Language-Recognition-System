@@ -64,6 +64,7 @@ class Engine:
     profiles, profile, hand_cli = None, None, None            # the player profiles (profiles.py); None = single player without profiles
     sentence_world, free, free_text, record_dir = None, None, None, None      # the sentences world (sentences.py), the free translation session and its text
     settings, log_path, sentence_mode_override = None, None, None
+    auto_speak_now = False
 
     def __init__(self, checkpoint=DEFAULT_CHECKPOINT, cfg=None, camera=None, video=None, dominant_hand=None,
                  progress_path=None, names_path=None, preview_width=None, attempts_dir=DEFAULT_ATTEMPTS, reference=None,
@@ -151,6 +152,8 @@ class Engine:
                     self.abandon()
                 elif cmd == "set_sentence_mode":
                     self.set_sentence_mode(msg.get("mode"))
+                elif cmd == "set_auto_speak":
+                    self.set_auto_speak(msg.get("on"))
                 elif cmd == "finish_attempt":
                     self.finish_attempt()
                 elif cmd == "start_record":
@@ -476,6 +479,17 @@ class Engine:
         if self.settings is not None:
             self.settings.set_sentence_mode(mode)
 
+    def set_auto_speak(self, on):
+        """The setting "speak the word when it appears" (off by default). Allowed at any time: it only changes what the page does."""
+        if not isinstance(on, bool):
+            raise ValueError("auto_speak must be true or false")
+        self.auto_speak_now = on
+        if self.settings is not None:
+            self.settings.set_auto_speak(on)
+
+    def _auto_speak(self):
+        return self.auto_speak_now if self.settings is None else self.settings.auto_speak
+
     def _sentence_fix(self):
         """The prepared fix of the continuous cutting (personal resting level, times in seconds, higher motion limit and maximum): None unless it is switched on in the config."""
         f = self.cfg.sentences.get("continuous_fix") or {}
@@ -512,7 +526,7 @@ class Engine:
                         preview=self.preview, ref_flip=self.reference_flip(), calibration=self._calibration_dict(), camera_profile=self._profile_dict(),
                         camera_name=self.info.get("camera_name", ""), camera_list=self._camera_list(), camera_reason=self.camera_reason, camera_missing=self.camera_missing,
                         profile=self._profile_tag(public=True), profiles_enabled=self.profiles is not None,
-                        sentence_live=self._sentence_live(), free=self._free_dict(), sentence_mode=self._sentence_mode())
+                        sentence_live=self._sentence_live(), free=self._free_dict(), sentence_mode=self._sentence_mode(), auto_speak=self._auto_speak())
 
     def _calibration_dict(self):
         show = self.calib_active or (self.calib is not None and time.monotonic() < self.calib_show_until)
