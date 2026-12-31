@@ -41,7 +41,18 @@ The free translation is replayed on the signs of the sentence windows (not on a 
 | 20261231_154109 | 17 | 2 | 2 | 0 | 0165 0162 | 0162 |
 | 20261231_154132 | 41 | 8 | 8 | 0 | 0162 0290 0162 0228 0162 0290 0294 0246 | 0294 0246 |
 
-**Word accuracy, exact sentences and WER cannot be computed yet: the file of a session does not know which sentence the player meant.** Write them into `docs/evidence/free_references.json` as `{"<time of the session, e.g. 20261231_153728>": ["<word id>", ...]}` (the word ids of the sentence, in order; a session that was only a false start can be left out) and run this script again.
+With a reference: 4 sessions, 11 words.
+
+| | the game on its own | with the player's edits |
+|---|---|---|
+| exact sentence | 25.0% (1/4; 5-70%) | 75.0% (3/4; 30-95%) |
+| WER | 90.9% (S 1, D 3, I 6) | 9.1% (S 1, D 0, I 0) |
+| signs found = words | 25.0% (1/4; 5-70%) | |
+| words right (N - substitutions - deletions, aligned) | 63.6% (7/11; 35-85%) | 90.9% (10/11; 62-98%) |
+
+Without the sessions that found MORE signs than the sentence has words (the player was preparing / moving the hands before): 3 sessions, 9 words, the game on its own: exact 33.3% (1/3; 6-79%), WER 44.4% (S 1, D 3, I 0).
+
+For comparison (section 1b, the same player, the signs are the windows of the word-by-word sentences, not a continuous recording): exact sentences 6/12 -> 7/12 and WER 23.5% -> 14.7% before / after the trim and the 40% threshold. The free translation here is the continuous cutting of a real camera, one session per sentence, so the two are not the same measurement: the sessions are few (the references are what the player said was meant).
 
 ## 2. Simulation from the dataset (person 03, unseen by the model)
 

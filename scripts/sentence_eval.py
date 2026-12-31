@@ -316,7 +316,6 @@ def free_report(rows):
                "only a false start can be left out) and run this script again."]
     else:
         words = sum(len(r["ref"]) for r in withref)
-        right = sum(sum(a == b for a, b in zip(r["auto"], r["ref"])) for r in withref)
         ops = np.array([sent.wer(r["ref"], r["auto"])[1:] for r in withref]).sum(0)
         opsf = np.array([sent.wer(r["ref"], r["final"])[1:] for r in withref]).sum(0)
         md += [f"With a reference: {len(withref)} sessions, {words} words.", "",
@@ -324,7 +323,16 @@ def free_report(rows):
                f"| exact sentence | {rate(sum(r['auto'] == r['ref'] for r in withref), len(withref))} | {rate(sum(r['final'] == r['ref'] for r in withref), len(withref))} |",
                f"| WER | {100 * ops.sum() / words:.1f}% (S {ops[0]}, D {ops[1]}, I {ops[2]}) | {100 * opsf.sum() / words:.1f}% (S {opsf[0]}, D {opsf[1]}, I {opsf[2]}) |",
                f"| signs found = words | {rate(sum(r['signs'] == len(r['ref']) for r in withref), len(withref))} | |",
-               f"| words right (same place; the game on its own) | {rate(right, words)} | |"]
+               f"| words right (N - substitutions - deletions, aligned) | {rate(words - ops[0] - ops[1], words)} | {rate(words - opsf[0] - opsf[1], words)} |"]
+        few = [r for r in withref if len(r["auto"]) <= len(r["ref"])]           # sessions without extra signs (no preparing / false movements before the sentence)
+        if few and len(few) < len(withref):
+            o2 = np.array([sent.wer(r["ref"], r["auto"])[1:] for r in few]).sum(0)
+            w2 = sum(len(r["ref"]) for r in few)
+            md += ["", f"Without the sessions that found MORE signs than the sentence has words (the player was preparing / moving the hands before): {len(few)} sessions, {w2} words, "
+                   f"the game on its own: exact {rate(sum(r['auto'] == r['ref'] for r in few), len(few))}, WER {100 * o2.sum() / w2:.1f}% (S {o2[0]}, D {o2[1]}, I {o2[2]})."]
+        md += ["", "For comparison (section 1b, the same player, the signs are the windows of the word-by-word sentences, not a continuous recording): exact sentences 6/12 -> 7/12 and WER 23.5% -> 14.7% before / after "
+               "the trim and the 40% threshold. The free translation here is the continuous cutting of a real camera, one session per sentence, so the two are not the same measurement: "
+               "the sessions are few (the references are what the player said was meant)."]
     return md
 
 
