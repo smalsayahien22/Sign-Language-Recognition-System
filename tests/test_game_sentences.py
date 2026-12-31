@@ -1147,3 +1147,25 @@ def test_a_session_that_cannot_be_saved_does_not_break_the_game_and_leaves_a_lin
     run_free(e, None)(3 * 30 + 20, False)
     e.free_stop()
     assert e.free is None and "FREE-ERROR" in read_log(e)
+
+
+def test_the_evaluation_reads_the_saved_free_sessions_and_scores_them_only_with_a_reference(tmp_path):
+    import sys
+    pytest.importorskip("cv2")                                           # sentence_eval imports live_demo (OpenCV, MediaPipe): not in the CI
+    pytest.importorskip("mediapipe")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import sentence_eval as se
+    d = tmp_path / "free_translation"
+    d.mkdir()
+    res = [dict(span=[0, 20], whole=[0, 25], outcome="added", orientation="asis", top3=[dict(id="0290", prob=0.9)]),
+           dict(span=[30, 40], whole=[28, 42], outcome="unsure", orientation="mirror", top3=[dict(id="0195", prob=0.2)]),
+           dict(span=[50, 80], whole=[50, 80], outcome="added", orientation="asis", top3=[dict(id="0294", prob=0.8)])]
+    np.savez_compressed(d / "20261231_100000_free_ok.npz", timestamps=np.arange(100) / 30.0, sign_results=np.array(json.dumps(res)), text_ids=np.array(json.dumps(["0290", "0195", "0294"])))
+    rows = se.free_sessions(d, {})
+    assert len(rows) == 1 and rows[0]["signs"] == 3 and rows[0]["added"] == 2 and rows[0]["unsure"] == 1 and rows[0]["auto"] == ["0290", "0294"] and rows[0]["mirror"] == 1
+    text = "\n".join(se.free_report(rows))
+    assert "cannot be computed yet" in text and "3 signs found" in text
+    rows = se.free_sessions(d, {"20261231_100000": ["0290", "0195", "0294"]})
+    text = "\n".join(se.free_report(rows))
+    assert "cannot be computed" not in text and "0/1" in text                                                              # the game on its own wrote 2 of 3 words: not exact
+    assert "33.3%" in text                                                                                                   # WER: one deletion of three words

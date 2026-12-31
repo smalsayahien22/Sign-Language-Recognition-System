@@ -275,6 +275,59 @@ def trim_harm_check(e, per_word=8, seed=2026):
     return dict(clips=total, cut=cut_clips, no_trim=out[False], trim=out[True], len_no=float(np.mean(lens[False])), len_trim=float(np.mean(lens[True])))
 
 
+
+# ----------------------------------------------------------------------------- the free translation sessions the game saved (continuous cutting, a real camera)
+def free_sessions(folder, refs):
+    """game_attempts/free_translation/*.npz: the signs the continuous cutting found, their guesses and what the game wrote on its own (outcome 'added' = top-1 >= the threshold).
+    refs: {session file name (or its start time, e.g. 20261231_153728): [word ids of the sentence the player meant]} from docs/evidence/free_references.json: the file cannot know it.
+    Without a reference only the numbers that need none are given."""
+    out = []
+    for f in sorted(Path(folder).glob("*_free_*.npz")):
+        z = np.load(f, allow_pickle=False)
+        res = json.loads(str(z["sign_results"]))
+        ts = z["timestamps"]
+        spans = [r["span"] for r in res if r.get("span")]
+        auto = [r["top3"][0]["id"] for r in res if r["outcome"] == "added" and r["top3"]]       # what the model wrote by itself (before the player's undo / add / replace)
+        conf = [r["top3"][0]["prob"] for r in res if r["top3"]]
+        ref = refs.get(f.name) or refs.get(f.name.split("_free_")[0])
+        out.append(dict(file=f.name, signs=len(res), added=sum(r["outcome"] == "added" for r in res), unsure=sum(r["outcome"] == "unsure" for r in res), conf=conf,
+                        durs=[float(ts[b - 1] - ts[a]) for a, b in spans if b > a], auto=auto, final=json.loads(str(z["text_ids"])), ref=ref,
+                        seconds=float(ts[-1] - ts[0]), mirror=sum(r["orientation"] == "mirror" for r in res)))
+    return out
+
+
+def free_report(rows):
+    """Markdown lines of the free sessions: the numbers that need no reference, and (for the sessions that have one) word accuracy, exact sentences and WER."""
+    allc = [c for r in rows for c in r["conf"]]
+    alld = [d for r in rows for d in r["durs"]]
+    md = [f"{len(rows)} sessions, {sum(r['signs'] for r in rows)} signs found by the continuous cutting in {sum(r['seconds'] for r in rows):.0f} s of recording; "
+          f"{sum(r['added'] for r in rows)} written by the game (top-1 >= the threshold), {sum(r['unsure'] for r in rows)} left as unsure; "
+          f"mean top-1 confidence {np.mean(allc):.2f}; length of a sign (after the trim) mean {np.mean(alld):.1f} s, median {np.median(alld):.1f} s, "
+          f"{sum(d < 0.8 for d in alld)} of them shorter than 0.8 s (the first versions measured 3.4 s per sign in the sentence windows, the dataset 1.1-1.5 s); "
+          f"{sum(r['mirror'] for r in rows)} signs were read mirrored.", "",
+          "| session | seconds | signs | written | unsure | the game wrote on its own | the text at the end (after the player's edits) |", "|---|---|---|---|---|---|---|"]
+    for r in rows:
+        md.append(f"| {r['file'].split('_free_')[0]} | {r['seconds']:.0f} | {r['signs']} | {r['added']} | {r['unsure']} | {' '.join(r['auto']) or '-'} | {' '.join(r['final']) or '-'} |")
+    withref = [r for r in rows if r["ref"]]
+    md.append("")
+    if not withref:
+        md += ["**Word accuracy, exact sentences and WER cannot be computed yet: the file of a session does not know which sentence the player meant.** Write them into "
+               "`docs/evidence/free_references.json` as `{\"<time of the session, e.g. 20261231_153728>\": [\"<word id>\", ...]}` (the word ids of the sentence, in order; a session that was "
+               "only a false start can be left out) and run this script again."]
+    else:
+        words = sum(len(r["ref"]) for r in withref)
+        right = sum(sum(a == b for a, b in zip(r["auto"], r["ref"])) for r in withref)
+        ops = np.array([sent.wer(r["ref"], r["auto"])[1:] for r in withref]).sum(0)
+        opsf = np.array([sent.wer(r["ref"], r["final"])[1:] for r in withref]).sum(0)
+        md += [f"With a reference: {len(withref)} sessions, {words} words.", "",
+               "| | the game on its own | with the player's edits |", "|---|---|---|",
+               f"| exact sentence | {rate(sum(r['auto'] == r['ref'] for r in withref), len(withref))} | {rate(sum(r['final'] == r['ref'] for r in withref), len(withref))} |",
+               f"| WER | {100 * ops.sum() / words:.1f}% (S {ops[0]}, D {ops[1]}, I {ops[2]}) | {100 * opsf.sum() / words:.1f}% (S {opsf[0]}, D {opsf[1]}, I {opsf[2]}) |",
+               f"| signs found = words | {rate(sum(r['signs'] == len(r['ref']) for r in withref), len(withref))} | |",
+               f"| words right (same place; the game on its own) | {rate(right, words)} | |"]
+    return md
+
+
 # ----------------------------------------------------------------------------- the report
 def summarise(rows, boundary=True):
     N = len(rows)
@@ -383,6 +436,11 @@ def main():
             md += ["### Does the trim hurt clean dataset signs?", "",
                    f"{h['clips']} clips of person 03 (unseen by holdout_03), the words of the 15 sentences, with and without the trim: top-1 {h['no_trim'][0]}/{h['no_trim'][2]} -> {h['trim'][0]}/{h['trim'][2]}, "
                    f"accepted {h['no_trim'][1]}/{h['no_trim'][2]} -> {h['trim'][1]}/{h['trim'][2]}; the trim cut {h['cut']} clips; mean length {h['len_no']:.0f} -> {h['len_trim']:.0f} frames.", ""]
+    fdir = Path(a.attempts) / "free_translation"
+    if not a.no_replay and fdir.exists() and list(fdir.glob("*_free_*.npz")):
+        refp = ROOT / "docs" / "evidence" / "free_references.json"
+        refs = json.loads(refp.read_text(encoding="utf-8")) if refp.exists() else {}
+        md += ["## 1c. Free translation sessions of the player (game_attempts/free_translation/): the real continuous cutting", ""] + free_report(free_sessions(fdir, refs)) + [""]
     sim_cols = {}
     if not a.no_simulation:
         for g in a.gaps:

@@ -27,6 +27,22 @@ The free translation is replayed on the signs of the sentence windows (not on a 
 
 168 clips of person 03 (unseen by holdout_03), the words of the 15 sentences, with and without the trim: top-1 167/168 -> 167/168, accepted 168/168 -> 168/168; the trim cut 74 clips; mean length 45 -> 41 frames.
 
+## 1c. Free translation sessions of the player (game_attempts/free_translation/): the real continuous cutting
+
+7 sessions, 22 signs found by the continuous cutting in 106 s of recording; 20 written by the game (top-1 >= the threshold), 2 left as unsure; mean top-1 confidence 0.77; length of a sign (after the trim) mean 1.8 s, median 1.5 s, 3 of them shorter than 0.8 s (the first versions measured 3.4 s per sign in the sentence windows, the dataset 1.1-1.5 s); 10 signs were read mirrored.
+
+| session | seconds | signs | written | unsure | the game wrote on its own | the text at the end (after the player's edits) |
+|---|---|---|---|---|---|---|
+| 20261231_153714 | 6 | 1 | 1 | 0 | 0290 | - |
+| 20261231_153728 | 12 | 5 | 3 | 2 | 0195 0229 0162 | 0195 0229 0162 |
+| 20261231_153749 | 10 | 2 | 2 | 0 | 0169 0304 | 0195 0169 0304 |
+| 20261231_153805 | 6 | 1 | 1 | 0 | 0303 | 0195 0169 0303 |
+| 20261231_154037 | 13 | 3 | 3 | 0 | 0202 0191 0304 | 0202 0191 0304 |
+| 20261231_154109 | 17 | 2 | 2 | 0 | 0165 0162 | 0162 |
+| 20261231_154132 | 41 | 8 | 8 | 0 | 0162 0290 0162 0228 0162 0290 0294 0246 | 0294 0246 |
+
+**Word accuracy, exact sentences and WER cannot be computed yet: the file of a session does not know which sentence the player meant.** Write them into `docs/evidence/free_references.json` as `{"<time of the session, e.g. 20261231_153728>": ["<word id>", ...]}` (the word ids of the sentence, in order; a session that was only a false start can be left out) and run this script again.
+
 ## 2. Simulation from the dataset (person 03, unseen by the model)
 
 6 simulated recordings of each of the 15 sentences per gap: the clips of person 03 of its words one after the other, 20 frames of hands down before the first and `gap` frames between the signs and after the last. **This is easier than a camera**: the clips are clean, the resting frames perfect and the pause exactly as long as asked. The gap is the time the player keeps the hands down between two words (the game cuts a sign after 6 frames = 0.2 s with both hands low).
