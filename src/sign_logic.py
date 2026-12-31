@@ -210,6 +210,23 @@ class AutoSegmenter:
         return seg if len(seg) >= p.min_frames else None
 
 
+def core_by_height(drops, offset=0.15, min_frames=8):
+    """The part of a cut sign where the hands are really up: from the first to the last frame whose hand height (the `drop` of motion_signal, the higher hand, in shoulder
+    widths below the shoulder line) is within `offset` of the MEDIAN height of the sign. The hands rising from rest and going back down are cut off, and so is the time the
+    player waits with the hands up (a player's sign is 2-3x longer than a dataset sign because of those parts). Returns (start, end) as slice bounds, or None when the sign is too
+    short / has no usable heights / would be cut below `min_frames` (then the sign is kept as it is).
+    Measured on 34 words of real attempts: top-1 30 -> 32 of 34, free translation 6 -> 7 exact sentences of 12 (docs/evidence/sentence_eval.md)."""
+    d = np.asarray(drops, np.float32)
+    ok = np.isfinite(d)
+    if len(d) < 2 * min_frames or ok.sum() < min_frames:
+        return None
+    idx = np.where(ok & (d <= np.median(d[ok]) + float(offset)))[0]
+    if len(idx) < min_frames:
+        return None
+    a, b = int(idx[0]), int(idx[-1]) + 1
+    return (a, b) if b - a >= min_frames and (a > 0 or b < len(d)) else None
+
+
 def personal_raise_level(drops, scale=0.7, lo=0.3, hi=0.9, default=0.7, min_frames=20):
     """The level of 'raised' from the player's own relaxed hands (instead of the fixed 0.7): `scale` x the median height of the higher hand while the hands are relaxed
     (drops = the (2,) drop of every frame of the countdown), kept between lo and hi. A relaxed hand of the dataset signers is ~1.0 below the shoulder line -> 0.7 (the old

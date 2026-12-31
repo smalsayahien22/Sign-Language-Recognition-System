@@ -2,6 +2,7 @@
 the model is replaced by a stub) and the numbers of the progress page / CSV (no camera, no model)."""
 import json
 import threading
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -1010,3 +1011,139 @@ def test_the_auto_speak_setting_goes_through_the_state_and_the_command(tmp_path)
     e.settings = None                                                    # no settings file (tests, single run): kept in the engine only
     e.handle(dict(cmd="set_auto_speak", on=True))
     assert e._auto_speak() is True
+
+
+# ----------------------------------------------------------------------------- cutting the idle parts off a sign, the free translation is recorded, its threshold is 40%
+def frame_y(t, wy, move=True):
+    f = frame(t, True, move)
+    f["pose"][5, 1] = f["pose"][6, 1] = wy                          # the wrists: drop = (wy - 0.3) / 0.2 shoulder widths below the shoulder line
+    return f
+
+
+def test_core_by_height_cuts_the_hands_rising_and_the_wait_with_the_hands_up():
+    from sign_logic import core_by_height
+    h = [0.55] * 6 + [0.25] * 30 + [0.6] * 8                         # the hands rise (0.55), sign (0.25), come down slowly (0.6)
+    assert core_by_height(h) == (6, 36)
+    assert core_by_height([0.25] * 30) is None                        # nothing to cut: the sign is kept as it is
+    assert core_by_height([0.25] * 10) is None                        # too short to cut (twice min_frames)
+    assert core_by_height([float("nan")] * 30) is None               # no hand heights: kept
+    h2 = [0.25] * 3 + [0.9] * 20 + [0.25] * 3                         # a sign with a long low middle would be cut below min_frames in a bad way: the kept part must stay >= 8 frames
+    a = core_by_height(h2, offset=0.15, min_frames=8)
+    assert a is None or a[1] - a[0] >= 8
+    assert core_by_height(h, offset=0.5) is None                      # a wide offset keeps everything
+
+
+def test_a_sign_of_a_word_window_or_the_free_translation_loses_its_idle_parts_and_the_setting_switches_it_off(tmp_path):
+    import dataclasses
+    e = engine(tmp_path)
+    seg = [frame_y(i, 0.40) for i in range(6)] + [frame_y(6 + i, 0.35) for i in range(30)] + [frame_y(36 + i, 0.42) for i in range(8)]
+    cut = e._trim_sign(seg)
+    assert len(cut) == 30 and cut[0] is seg[6] and cut[-1] is seg[35]
+    assert CFG.sentences["trim"]["enabled"] is True
+    e.cfg = dataclasses.replace(e.cfg, sentences=dict(e.cfg.sentences, trim=dict(e.cfg.sentences["trim"], enabled=False)))
+    assert e._trim_sign(seg) is seg                                   # switched off: the sign as it is
+    assert len(engine(tmp_path)._trim_sign(seg[:6])) == 6             # too short: untouched
+
+
+def test_a_word_window_of_a_sentence_is_judged_on_the_trimmed_sign(tmp_path):
+    import dataclasses
+    segs = {}
+    for enabled in (True, False):
+        e = engine(tmp_path, mode="word_by_word")
+        e.cfg = dataclasses.replace(e.cfg, sentences=dict(e.cfg.sentences, trim=dict(e.cfg.sentences["trim"], enabled=enabled)))
+        s = next(x for x in e.sentence_world.words if len(x.word_ids) == 2)
+        lengths = []
+
+        def understood(raw, word, lengths=lengths):
+            lengths.append(len(raw["pose"]))
+            p = np.full(len(e.classes), 0.001)
+            p[e.classes.index(word)] = 0.9
+            return p / p.sum(), dict(orientation="asis")
+        e._probs = understood
+        e.select_world("sentences")
+        e.round.index = e.sentence_world.words.index(s)
+        e.start_attempt()
+        att, t = e._attempt, 0
+        for _ in range(100):
+            e._advance_attempt(att, t / 30.0, frame(t, False, False))
+            t += 1
+            if att["stage"] == "recording":
+                break
+        for k in range(60 * 30):
+            if e._attempt is None:
+                break
+            m = k % 150
+            if 20 <= m < 26 or 64 <= m < 70:
+                f = frame_y(t, 0.40)                                  # hands rising / coming down: raised, but not signing
+            elif 26 <= m < 64:
+                f = frame_y(t, 0.35)
+            else:
+                f = frame(t, False, False)
+            e._advance_attempt(att, t / 30.0, f)
+            t += 1
+        assert e.phase == "result" and len(lengths) == 2
+        segs[enabled] = lengths
+        z = np.load(tmp_path / "attempts" / e.last_result["saved_as"])                  # the file keeps both: the trimmed signs and the whole ones (the measurement replays both)
+        assert z["signs"].shape == (2, 2) and z["signs_untrimmed"].shape == (2, 2)
+        assert all(u[0] <= t[0] and t[1] <= u[1] for t, u in zip(z["signs"], z["signs_untrimmed"]))
+        assert (enabled is False) == bool((z["signs"] == z["signs_untrimmed"]).all())
+    assert all(a < b for a, b in zip(segs[True], segs[False])) and all(26 <= a <= 40 for a in segs[True])
+
+
+def test_the_free_translation_threshold_is_40_percent_and_the_page_says_so():
+    assert CFG.sentences["free_min_conf"] == 0.4
+    html = (Path(__file__).resolve().parents[1] / "src" / "game" / "web" / "index.html").read_text(encoding="utf-8")
+    assert "يتأكد 40%" in html and "يتأكد 50%" not in html
+
+
+def test_a_free_translation_session_is_saved_with_every_sign_and_what_was_written(tmp_path, monkeypatch):
+    e = free_engine(tmp_path)
+    from game import server
+    e.free_text = sent.FreeText(e.cfg.sentences["free_min_conf"])      # 0.4 from the config
+    answers = iter([("0290", 0.8), ("0195", 0.3, 0.01), ("0294", 0.9)])      # (word, probability, the rest): the middle sign normalises to 17%
+    monkeypatch.setattr(server.variants, "probs_of", lambda model, samples: np.stack([onehot(e, *next(answers))] * len(samples)))
+    e.free_start()
+    feed = run_free(e, None)
+    feed(3 * 30 + 5, False)
+    for _ in range(3):
+        for k in range(30):                                          # a raised sign with the hands (the preprocessing needs hands)
+            f = frame_y(1000 + k, 0.35)
+            f["hands"] = (np.array([[0.4], [0.6]])[:, :, None] + np.random.default_rng(k).normal(0, 0.01, (2, 21, 3))).astype(np.float32)
+            f["found"], f["score"], f["label"] = np.ones(2, bool), np.full(2, 0.9, np.float32), np.array([0, 1])
+            e._advance_free(100.0 + k / 30.0 + _ * 3, f)
+        feed(14, False)
+    e.handle(dict(cmd="free_stop"))
+    files = sorted((tmp_path / "attempts" / "free_translation").glob("*_free_ok.npz"))
+    assert len(files) == 1 and e.free is None
+    z = np.load(files[0])
+    assert str(z["mode"]) == "free" and "pose" in z.files and z["pose"].ndim == 3 and "frames" not in z.files and "image" not in z.files    # keypoints only, no pictures
+    res = json.loads(str(z["sign_results"]))
+    assert [r["outcome"] for r in res] == ["added", "unsure", "added"]                      # 0.8 and 0.9 are >= 0.4; 0.3 is not
+    assert res[0]["top3"][0]["id"] == "0290" and res[1]["top3"][0]["prob"] < 0.4
+    assert json.loads(str(z["text_ids"])) == ["0290", "0294"] and float(z["min_conf"]) == pytest.approx(0.4)
+    assert z["signs"].shape == (3, 2) and z["signs_untrimmed"].shape == (3, 2) and (z["signs"][:, 1] <= len(z["pose"])).all()
+    assert "FREE-OK" in read_log(e) and files[0].name in read_log(e)
+
+
+def test_a_free_translation_that_is_left_is_saved_as_abandoned_and_one_without_frames_saves_nothing(tmp_path):
+    e = free_engine(tmp_path)
+    e.free_start()
+    e.free_stop()                                                      # stopped during the countdown: nothing was recorded
+    assert not (tmp_path / "attempts" / "free_translation").exists()
+    e.free_start()
+    run_free(e, None)(3 * 30 + 20, False)
+    e.clients = 1
+    e.client_disconnected()                                            # the page was closed
+    assert e.free is None
+    files = list((tmp_path / "attempts" / "free_translation").glob("*_free_abandoned.npz"))
+    assert len(files) == 1 and "FREE-ABANDONED" in read_log(e)
+
+
+def test_a_session_that_cannot_be_saved_does_not_break_the_game_and_leaves_a_line_in_the_log(tmp_path):
+    e = free_engine(tmp_path)
+    e.attempts_dir = tmp_path / "a_file"
+    (tmp_path / "a_file").write_text("not a folder")                  # mkdir fails
+    e.free_start()
+    run_free(e, None)(3 * 30 + 20, False)
+    e.free_stop()
+    assert e.free is None and "FREE-ERROR" in read_log(e)

@@ -20,6 +20,7 @@ What is measured (per sentence):
 Rates come with a 95% Wilson interval. The model is never trained here.
 """
 import argparse
+import glob
 import json
 import random
 import sys
@@ -34,6 +35,7 @@ import live_demo as ld  # noqa: E402
 import prepare_data as pp  # noqa: E402
 import sign_logic as sl  # noqa: E402
 from game import logic, sentences as sent, variants  # noqa: E402
+FINAL_CKPT = ROOT / "outputs" / "runs" / "final_all_persons_cnn_transformer_noflip_n23" / "best.pt"
 
 DEFAULT_CKPT = ROOT / "outputs" / "runs" / "holdout_03_cnn_transformer_noflip_s0" / "best.pt"
 FPS = 30.0
@@ -94,14 +96,16 @@ def free_top(e, raw):
     s = pp.preprocess_arrays(raw["pose"], raw["hands"], raw["hand_found"], raw["frame_wh"], raw["pose_found"], raw["hand_label"], timestamps=raw.get("timestamps"))
     if s is None:
         return None
-    p = variants.probs_of(e.model, [s])[0]
+    P = variants.probs_of(e.model, [s, pp.mirror_sample(s)] if e.variants.auto_orientation else [s])      # as played and mirrored, the clearer one (like Engine._free_sign)
+    p = P[e.variants.pick_free(P, e.classes)]
     i = int(np.argmax(p))
     return e.classes[i], float(p[i])
 
 
-def judge(e, frames, ids, level, wh, spans=None, min_conf=0.5):
+def judge(e, frames, ids, level, wh, spans=None, min_conf=None):
     """What the game does with a recording of the sentence `ids`. spans = [(start, end)] of the true signs (simulation) for the boundary check."""
     e.wh = wh
+    min_conf = float(e.cfg.sentences.get("free_min_conf", 0.5)) if min_conf is None else min_conf
     segs = e._segments_all(frames, level)
     n, m = len(ids), len(segs)
     raws = [sl.stack_frames(sg, wh, FPS) if len(sg) >= 2 else None for _, sg in segs]
@@ -121,9 +125,10 @@ def judge(e, frames, ids, level, wh, spans=None, min_conf=0.5):
     tops = [free_top(e, r) if r is not None else None for r in raws]
     hyp = [t[0] for t in tops if t is not None and t[1] >= min_conf]
     hyp_all = [t[0] for t in tops if t is not None]
+    hyp50 = [t[0] for t in tops if t is not None and t[1] >= 0.5]                       # the old threshold, for the before / after table
     out = dict(n=n, m=m, count_ok=m == n, top1=[bool(r.target_rank == 1) for r in results], accepted=[bool(r.success) for r in results], passed=det["passed"], all_ok=det["all_ok"],
                stars=sres.stars, hyp=hyp, hyp_all=hyp_all, exact=hyp == list(ids), exact_all=hyp_all == list(ids),
-               wer=sent.wer(ids, hyp), wer_all=sent.wer(ids, hyp_all))
+               wer=sent.wer(ids, hyp), wer_all=sent.wer(ids, hyp_all), exact50=hyp50 == list(ids), wer50=sent.wer(ids, hyp50))
     if spans is not None:                                              # does every true sign have a sign found that covers it?
         iou = lambda a, b: max(0, min(a[1], b[1]) - max(a[0], b[0])) / max(1, max(a[1], b[1]) - min(a[0], b[0]))
         found = [(i0, i0 + len(sg)) for i0, sg in segs]
@@ -199,6 +204,77 @@ def simulate(e, gap, reps, seed):
     return rows
 
 
+
+# ----------------------------------------------------------------------------- the player's own attempts (game_attempts/), before / after cutting the idle parts
+def replay_attempts(e, folder, trim, min_conf, files):
+    """The sentence attempts that the game saved (game_attempts/*_s??_*.npz) replayed with the SAME cut windows (`signs_untrimmed`; older files only have `signs`, which
+    were not trimmed): every word judged in its place by the star rule, and the free translation (the clearer orientation, the top-1 written when >= min_conf).
+    trim=True cuts the idle parts of every sign (Engine._trim_sign) first."""
+    rows = []
+    for f in files:
+        z = np.load(f, allow_pickle=False)
+        d = {k: z[k] for k in z.files}
+        ids = json.loads(str(d["expected"]))
+        spans = [tuple(int(v) for v in x) for x in (d["signs_untrimmed"] if "signs_untrimmed" in d else d["signs"])]
+        if len(spans) != len(ids):
+            continue
+        wh = tuple(int(x) for x in d["frame_wh"])
+        e.wh = wh
+        fr = frames_of(d)
+        results, tops, durs = [], [], []
+        for wid, (a, b) in zip(ids, spans):
+            seg = fr[a:b]
+            if trim:
+                seg = e._trim_sign(seg)
+            durs.append(seg[-1]["t"] - seg[0]["t"])
+            raw = sl.stack_frames(seg, wh, FPS)
+            p = e._probs(raw, wid)[0]
+            results.append(sent.failed_result(wid) if p is None else logic.evaluate([(e.classes[int(k)], float(p[k])) for k in np.argsort(-p)[:10]], wid, e.cfg))
+            tops.append(free_top(e, raw))
+        sres, det = sent.score_sentence("x", results, e.cfg.sentences)
+        hyp = [t[0] for t in tops if t is not None and t[1] >= min_conf]
+        rows.append(dict(file=Path(f).name, ids=ids, n=len(ids), top1=[r.target_rank == 1 for r in results], accepted=[r.success for r in results], passed=det["passed"],
+                         all_ok=det["all_ok"], exact=hyp == ids, wer=sent.wer(ids, hyp), dur=float(np.mean(durs))))
+    return rows
+
+
+def summarise_replay(rows):
+    words = sum(r["n"] for r in rows)
+    ops = np.array([r["wer"][1:] for r in rows]).sum(0).sum()
+    return dict(sentences=len(rows), words=words, top1=rate(sum(sum(r["top1"]) for r in rows), words), accepted=rate(sum(sum(r["accepted"]) for r in rows), words),
+                all_ok=rate(sum(r["all_ok"] for r in rows), len(rows)), exact=rate(sum(r["exact"] for r in rows), len(rows)), wer=f"{100 * ops / words:.1f}%",
+                dur=f"{np.mean([r['dur'] for r in rows]):.1f} s")
+
+
+def trim_harm_check(e, per_word=8, seed=2026):
+    """Does the trim hurt CLEAN dataset signs? The clips of person 03 (unseen by holdout_03) of the words of the sentences, with and without the trim."""
+    by, feat_path = person03_videos()
+    rng = random.Random(seed)
+    words = sorted({w for it in e.sentence_world.words for w in it.word_ids})
+    out = {False: [0, 0, 0], True: [0, 0, 0]}
+    cut_clips = total = 0
+    lens = {False: [], True: []}
+    for w in words:
+        for rel in rng.sample(by[w], min(per_word, len(by[w]))):
+            z = np.load(feat_path(rel))
+            d = {k: z[k] for k in z.files}
+            wh = tuple(int(x) for x in d["frame_wh"])
+            e.wh = wh
+            fr = frames_of(d)
+            total += 1
+            for trim in (False, True):
+                seg = e._trim_sign(fr) if trim else fr
+                if trim and len(seg) < len(fr):
+                    cut_clips += 1
+                lens[trim].append(len(seg))
+                p = e._probs(sl.stack_frames(seg, wh, FPS), w)[0]
+                r = logic.evaluate([(e.classes[int(k)], float(p[k])) for k in np.argsort(-p)[:10]], w, e.cfg)
+                out[trim][0] += r.target_rank == 1
+                out[trim][1] += r.success
+                out[trim][2] += 1
+    return dict(clips=total, cut=cut_clips, no_trim=out[False], trim=out[True], len_no=float(np.mean(lens[False])), len_trim=float(np.mean(lens[True])))
+
+
 # ----------------------------------------------------------------------------- the report
 def summarise(rows, boundary=True):
     N = len(rows)
@@ -214,6 +290,8 @@ def summarise(rows, boundary=True):
         passed=rate(sum(r["passed"] for r in rows), N), all_ok=rate(sum(r["all_ok"] for r in rows), N),
         exact=rate(sum(r["exact"] for r in rows), N), exact_all=rate(sum(r["exact_all"] for r in rows), N),
         wer=f"{100 * ops.sum() / words:.1f}% (S {ops[0]}, D {ops[1]}, I {ops[2]})", wer_all=f"{100 * ops_all.sum() / words:.1f}% (S {ops_all[0]}, D {ops_all[1]}, I {ops_all[2]})")
+    ops50 = np.array([r["wer50"][1:] for r in rows]).sum(0)
+    s.update(exact50=rate(sum(r["exact50"] for r in rows), N), wer50=f"{100 * ops50.sum() / words:.1f}% (S {ops50[0]}, D {ops50[1]}, I {ops50[2]})")
     if boundary and "covered" in rows[0]:
         s["covered"] = rate(sum(sum(r["covered"]) for r in rows), words)
         s["stray"] = sum(r["stray"] for r in rows)
@@ -245,6 +323,9 @@ def main():
     ap.add_argument("--recordings", default=str(ROOT / "sentence_recordings"))
     ap.add_argument("--checkpoint", default=str(DEFAULT_CKPT))
     ap.add_argument("--no-simulation", action="store_true")
+    ap.add_argument("--attempts", default=str(ROOT / "game_attempts"), help="the sentence attempts the game saved (replayed before / after the trim)")
+    ap.add_argument("--attempts-checkpoint", default=str(FINAL_CKPT), help="the model of the game (the final one: the player of the attempts is unseen by it as well)")
+    ap.add_argument("--no-replay", action="store_true")
     ap.add_argument("--reps", type=int, default=6, help="simulated recordings per sentence and gap")
     ap.add_argument("--gaps", type=int, nargs="+", default=[4, 8, 12, 24], help="frames of 'hands down' between the signs of the simulation (30 per second)")
     ap.add_argument("--seed", type=int, default=2026)
@@ -257,7 +338,7 @@ def main():
           " (holdout_03: trained on persons 01 and 02, so person 03 is unseen). No training happens here.", "",
           "Definitions: **signs found = words**: the automatic cutting found exactly as many signs as the sentence has words. **Word accepted**: the star rule of the game "
           f"(the word is within the top {e.cfg.one_star_top_k} of its sign; the signs are matched to the words in order, `sentences.align`). **Sentence passed**: at least "
-          f"half of the words accepted. **All accepted**: every word accepted. **Free translation**: the top-1 of every sign, written only when its probability is >= 50%; "
+          f"half of the words accepted. **All accepted**: every word accepted. **Free translation**: the top-1 of every sign, written only when its probability is >= the threshold of the game (`free_min_conf`, 40%; it was 50%); "
           "**exact** = the written sentence is the right one; **WER** = (substitutions + deletions + insertions) / words of the reference. Intervals: 95% Wilson.", ""]
     rec = load_recordings(a.recordings)
     md += ["## 1. Real recordings (sentence_recordings/)", ""]
@@ -277,9 +358,31 @@ def main():
         s = summarise(rows, boundary=False)
         md += [f"{len(rows)} recordings, {s['words']} words, persons: {sorted({str(r['person']) for r in rows})}.", "",
                md_table({"real": s}, [("signs found = words", "count"), ("word: top-1 in its place", "top1"), ("word accepted (game rule)", "accepted"), ("sentence passed", "passed"),
-                                      ("sentence: all words accepted", "all_ok"), ("free translation: exact sentence", "exact"), ("free translation: WER (>= 50%)", "wer"),
+                                      ("sentence: all words accepted", "all_ok"), ("free translation: exact sentence", "exact"), ("free translation: WER (>= threshold)", "wer"),
                                       ("free translation: WER (no threshold)", "wer_all")]), "",
                f"Recordings with fewer signs than words: {s['fewer']}, with more: {s['more']}.", ""]
+    if not a.no_replay:
+        files = sorted(f for f in glob.glob(str(Path(a.attempts) / "*_s??_*.npz")))
+        md += ["## 1b. The sentence attempts of the player (game_attempts/): before / after the trim and the 40% threshold", ""]
+        if not files:
+            md += ["No sentence attempt in the folder.", ""]
+        else:
+            er = make_engine(a.attempts_checkpoint)
+            cols = {}
+            for label, trim, conf in [("before (no trim, 50%)", False, 0.5), ("trim only (50%)", True, 0.5), ("threshold only (no trim, 40%)", False, 0.4), ("after (trim + 40%)", True, 0.4)]:
+                cols[label] = summarise_replay(replay_attempts(er, a.attempts, trim, conf, files))
+                print("replay", label, cols[label]["top1"], cols[label]["exact"], flush=True)
+            c0 = next(iter(cols.values()))
+            md += [f"{c0['sentences']} attempts, {c0['words']} words, one player, the final model (`{Path(a.attempts_checkpoint).parent.name}`); the signs are the windows the game cut (`signs_untrimmed` of the file; "
+                   "older files have only `signs`, which were not trimmed). The numbers are small: one word is 3% of the table.", "",
+                   md_table(cols, [("word: top-1 in its place", "top1"), ("word accepted (game rule, top 3)", "accepted"), ("sentence: all words accepted", "all_ok"),
+                                   ("free translation: exact sentence", "exact"), ("free translation: WER", "wer"), ("mean length of a sign", "dur")]), "",
+                   "The free translation is replayed on the signs of the sentence windows (not on a continuous recording): it is optimistic. Free translation sessions are saved from now on "
+                   "(`game_attempts/free_translation/`), so a real number can be measured from them.", ""]
+            h = trim_harm_check(make_engine(a.checkpoint))
+            md += ["### Does the trim hurt clean dataset signs?", "",
+                   f"{h['clips']} clips of person 03 (unseen by holdout_03), the words of the 15 sentences, with and without the trim: top-1 {h['no_trim'][0]}/{h['no_trim'][2]} -> {h['trim'][0]}/{h['trim'][2]}, "
+                   f"accepted {h['no_trim'][1]}/{h['no_trim'][2]} -> {h['trim'][1]}/{h['trim'][2]}; the trim cut {h['cut']} clips; mean length {h['len_no']:.0f} -> {h['len_trim']:.0f} frames.", ""]
     sim_cols = {}
     if not a.no_simulation:
         for g in a.gaps:
@@ -292,7 +395,7 @@ def main():
                "The gap is the time the player keeps the hands down between two words (the game cuts a sign after 6 frames = 0.2 s with both hands low).", "",
                md_table(sim_cols, [("sentences", "N"), ("words", "words"), ("signs found = words", "count"), ("every word covered by a sign (IoU >= 0.5)", "covered"), ("stray signs (no word)", "stray"),
                                    ("word: top-1 in its place", "top1"), ("word accepted (game rule)", "accepted"), ("sentence passed", "passed"), ("sentence: all words accepted", "all_ok"),
-                                   ("free: exact sentence (>= 50%)", "exact"), ("free: WER (>= 50%)", "wer"), ("free: exact sentence (no threshold)", "exact_all"), ("free: WER (no threshold)", "wer_all")]), "",
+                                   ("free: exact sentence (threshold 40%)", "exact"), ("free: WER (threshold 40%)", "wer"), ("free: exact sentence (old threshold 50%)", "exact50"), ("free: WER (old threshold 50%)", "wer50"), ("free: exact sentence (no threshold)", "exact_all"), ("free: WER (no threshold)", "wer_all")]), "",
                "### Oracle: the signs are the true clips (no cutting)", "",
                md_table({"oracle": next(iter(sim_cols.values()))}, [("word: top-1", "o_top1"), ("word accepted (game rule)", "o_acc"), ("sentence: all words top-1 (free translation, no threshold)", "o_exact"),
                                                                     ("sentence: all words accepted", "o_all"), ("product of the isolated top-1 of the words of a sentence (prediction)", "pred_exact")]), ""]
@@ -304,7 +407,14 @@ def main():
                "- From a pause of 8 frames (0.27 s) the numbers do not change any more: the cutting needs only a short pause when the hands really go down.",
                f"- The cutting costs recognition: with the true signs (oracle) the top-1 of the words is {pct(cols[-1][1]['o_top1'])}, with the signs found it is {pct(cols[-1][1]['top1'])} (the word accepted by the game rule: "
                f"{pct(cols[-1][1]['accepted'])}, because within the top 3 is forgiving). The signs found cover the true sign (IoU >= 0.5) for {pct(cols[-1][1]['covered'])} of the words: the cut is sometimes shorter than the sign.",
-               f"- Free translation (written when >= 50% sure): exact sentence {pct(cols[-1][1]['exact'])}, WER {cols[-1][1]['wer'].split(' (')[0]}; most errors are deletions (a sign under 50% is not written).", ""]
+               f"- Free translation (written when >= 40% sure): exact sentence {pct(cols[-1][1]['exact'])}, WER {cols[-1][1]['wer'].split(' (')[0]}; most errors are deletions (a sign under the threshold is not written).", ""]
+    if sim_cols:
+        md += ["## What changed since the first version of this file", "",
+               "- **The trim** (cutting the hands rising / the wait with the hands up / the hands going down off every sign of a word window and of the free translation) and **the free translation threshold 50% -> 40%**: "
+               "measured on the player's own attempts in section 1b (the table there has all four combinations). The simulation of this section is a continuous recording: the trim does not touch it, only the threshold does (rows \"threshold 40%\" and \"old threshold 50%\").",
+               "- **The free translation of the simulation now picks the clearer of the two orientations (as played / mirrored), like the game does** (Engine._free_sign), where the first version of this file used the sign as played. "
+               "On clean dataset clips no mirroring is needed, so a mirrored guess that is only more confident costs accuracy here (free exact sentence 62.2% and WER 20.6% in the first version at the same gaps, 8 frames and more). "
+               "These numbers are therefore not comparable with the first version; the player's attempts (section 1b) are the ones that matter, and there the clearer orientation helps (6/12 against 5/12 exact sentences).", ""]
     md += ["## Reading", "",
            "- The words of the 15 sentences are the ones the model knows best (84-100% in the three folds), so their accuracy is higher than the 76% top-1 of all 151 words on a new person.",
            "- The simulation separates two errors: the cutting (rows \"signs found\", \"covered\", \"stray\") and the recognition (the oracle). The gap between the oracle and a gap column is the cost of the automatic cutting.",

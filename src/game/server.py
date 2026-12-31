@@ -21,6 +21,9 @@ page -> server: {"cmd":"select_world","world":id} | {"cmd":"start_attempt","word
 Sentences (sentences.py, the "sentences" world of game_config.json): the recording lasts until "finish" or max_record_seconds (15 s); the signs are found while recording
 (AutoSegmenter, the player lowers the hands between the words) and ALL of them are kept, the words of the sentence are matched to them in order (sentences.align),
 each word is judged by the star rule of the words. The plan B "word_by_word" (config) gives every word a window of its own. The normal worlds still use only the longest sign.
+A sign of a word window (sentences, word by word) and of the free translation is trimmed first (sign_logic.core_by_height, config sentences.trim): the hands rising, the wait with
+the hands up and the hands going down are cut off. The free translation writes a word at free_min_conf (40%); every session is saved as keypoints (no pictures) with its signs
+and guesses in game_attempts/free_translation/<time>_free_<ok|empty|abandoned>.npz.
 HTTP: / (the page), /api/worlds, /api/state, /api/config (position box), /api/reference/{word}?mode=video|skeleton (frames of the reference sign).
 """
 import argparse
@@ -50,7 +53,8 @@ from game import ordering, profiles as prof, sentences as sent, settings as gset
 ROOT = HERE.parent.parent
 DEFAULT_CHECKPOINT = ROOT / "outputs" / "runs" / "final_all_persons_cnn_transformer_noflip_n23" / "best.pt"
 DEFAULT_ATTEMPTS = ROOT / "game_attempts"
-DEFAULT_LOG = ROOT / "game_data" / "sentence_log.txt"           # one line per sentence attempt that did not end normally (cancelled, error, ...) + the traceback of an error
+DEFAULT_LOG = ROOT / "game_data" / "sentence_log.txt"           # one line per sentence attempt and per free translation session (+ the reason / the traceback when it did not end normally)
+FREE_MAX_FRAMES = 6000                                              # the keypoints of one free translation session are kept up to about 4-5 minutes (a longer one is cut)
 DEFAULT_RECORDINGS = ROOT / "sentence_recordings"           # keypoints of sentences recorded for the measurement (no pictures), see scripts/sentence_eval.py
 WEB = HERE / "web"
 TOP_K = 10
@@ -667,6 +671,21 @@ class Engine:
             segs.append(tail)
         return [(next(i for i, f in enumerate(frames) if f is seg[0]), seg) for seg in segs]
 
+    def _trim_sign(self, seg):
+        """Cut the idle parts off a sign of a word window (sentences, word by word) or of the free translation: the hands rising from rest, the wait with the hands up and the
+        hands going down (sign_logic.core_by_height). The sign is kept as it is when the trim is switched off (sentences.trim.enabled) or would leave too little."""
+        tc = self.cfg.sentences.get("trim") or {}
+        if not tc.get("enabled", False) or len(seg) < 2:
+            return seg
+        prev, prev_t, h = None, None, []
+        for f in seg:
+            drop, prev, _ = self._signal(f, prev, prev_t)
+            prev_t = f["t"]
+            drop = np.asarray(drop, np.float32)
+            h.append(float(np.nanmin(drop)) if np.isfinite(drop).any() else np.nan)
+        ab = sl.core_by_height(h, float(tc.get("offset", 0.15)), int(tc.get("min_frames", 8)))
+        return seg if ab is None else seg[ab[0]:ab[1]]
+
     def _cut(self, frames, raise_level):
         """The sign inside the recording of a word: the longest segment of the automatic segmentation, else the whole recording.
         Returns (segment frames, found, start index, end index)."""
@@ -925,10 +944,15 @@ class Engine:
         if att["mode"] != "word_by_word":
             segs = self._segments_all(frames, level, att.get("params"))
         else:
-            segs = []
+            segs, whole = [], []
             for w in att["windows"]:
                 seg, found, i0, i1 = self._cut(w, level) if len(w) >= 2 else (w, False, 0, len(w))
+                a0 = next((i for i, f in enumerate(frames) if seg and f is seg[0]), 0)
+                whole.append([a0, a0 + len(seg)])                       # the sign before the idle parts are cut off (the measurement replays both)
+                if found:
+                    seg = self._trim_sign(seg)
                 segs.append((next((i for i, f in enumerate(frames) if seg and f is seg[0]), 0), seg))
+            att["signs_untrimmed"] = whole
         seg_all = [f for _, sg in segs for f in sg]
         i0 = segs[0][0] if segs else 0
         i1 = segs[-1][0] + len(segs[-1][1]) if segs else len(frames)
@@ -973,7 +997,7 @@ class Engine:
                       nearest_wrong=None, nearest_wrong_prob=0.0, top3=[], sign_found=bool(segs), segment_frames=len(seg_all), diagnostics=diag, saved_as=None,
                       round=self.round.to_dict(), sentence=detail)
         rd["saved_as"] = self._save_attempt(item, frames, rd, diag, att, directory=self.record_dir if record else None,
-                                            extra=dict(expected=np.array(json.dumps(ids)), expected_text=np.array(item.ar), signs=np.array(detail["signs"], np.int32).reshape(-1, 2),
+                                            extra=dict(expected=np.array(json.dumps(ids)), expected_text=np.array(item.ar), signs=np.array(detail["signs"], np.int32).reshape(-1, 2), signs_untrimmed=np.array(att.get("signs_untrimmed") or detail["signs"], np.int32).reshape(-1, 2),
                                                        sentence_mode=np.array(att["mode"]), raise_level=np.float32(level)))
         self._log_attempt(item, rd)
         self._log_line(att, "OK" if sres.success else "WRONG", f"words {det['n_ok']}/{det['n']} signs_found={m} level={level:.2f} saved={rd['saved_as']}")
@@ -1072,7 +1096,8 @@ class Engine:
         if not self.ready.ok:
             raise ValueError(f"الوضعية مش جاهزة: {self.ready.message}")
         self.notice = None
-        self.free = dict(stage="countdown", t0=None, time_left=self.cfg.countdown_seconds, ready=[], bad_since=None, seg=None, prev=None, prev_t=None, level=None)
+        self.free = dict(stage="countdown", t0=None, time_left=self.cfg.countdown_seconds, ready=[], bad_since=None, seg=None, prev=None, prev_t=None, level=None,
+                         frames=[], signs=[], truncated=False, started=time.strftime("%Y%m%d_%H%M%S"), ready_at_start=self.ready.to_dict())
 
     def free_stop(self):
         fs = self.free
@@ -1081,7 +1106,9 @@ class Engine:
         tail = fs["seg"].flush() if fs.get("seg") is not None else None
         self.free = None
         if tail:
-            self._free_sign(tail)
+            self._free_sign(tail, fs)                                   # the last sign is recorded into the session that just ended
+        if fs.get("frames"):
+            self._save_free(fs, "ok" if fs["signs"] else "empty")
 
     def _free_dict(self):
         fs, ft = self.free, self.free_text
@@ -1111,17 +1138,26 @@ class Engine:
                 fs["level"] = self._calibrated_level(fs["ready"])
                 fs["seg"], fs["stage"] = sl.AutoSegmenter(sl.AutoParams(raise_level=fs["level"])), "running"
             return
+        if len(fs["frames"]) < FREE_MAX_FRAMES:
+            fs["frames"].append(fr)                                    # the keypoints of the session are saved when it ends (no pictures)
+        else:
+            fs["truncated"] = True
         drop, fs["prev"], speed = self._signal(fr, fs["prev"], fs["prev_t"])
         fs["prev_t"] = fr["t"]
         seg = fs["seg"].push(fr, drop, speed)
         if seg:
             self._free_sign(seg)
 
-    def _free_sign(self, seg):
+    def _free_sign(self, seg, fs=None):
         """A sign was found in the free translation: classified as played and mirrored, the clearer orientation is used, the word is added when sure enough."""
+        fs = fs if fs is not None else self.free
+        whole = seg
+        seg = self._trim_sign(seg)                                     # the idle parts (hands rising / waiting / going down) are cut off
         raw = sl.stack_frames(seg, self.wh, 30.0)
         s = pp.preprocess_arrays(raw["pose"], raw["hands"], raw["hand_found"], raw["frame_wh"], raw["pose_found"], raw["hand_label"], timestamps=raw.get("timestamps"))
         if s is None:
+            if fs is not None:
+                fs["signs"].append(dict(span=self._span_in(fs, seg), whole=self._span_in(fs, whole), outcome="unreadable", top3=[], orientation="asis"))
             return
         # as played AND mirrored, the clearer one (the same idea as the levels, which pick by the requested word; here no word is requested: sentences / variants.pick_free)
         v = self.variants
@@ -1129,7 +1165,46 @@ class Engine:
         pick = v.pick_free(P, self.classes)
         top = self._top(P[pick], 3)
         with self.lock:
-            self.free_text.push(top, orientation="mirror" if pick else "asis")
+            outcome = self.free_text.push(top, orientation="mirror" if pick else "asis")
+        if fs is not None:
+            fs["signs"].append(dict(span=self._span_in(fs, seg), whole=self._span_in(fs, whole), outcome=outcome, orientation="mirror" if pick else "asis",
+                                    top3=[dict(id=c, prob=round(q, 4)) for c, q in top]))
+
+    @staticmethod
+    def _span_in(fs, seg):
+        """[first, end) of a sign among the frames kept for the free translation session (None when its first frame is not there: the session was cut)."""
+        if not seg:
+            return None
+        a = next((i for i, f in enumerate(fs["frames"]) if f is seg[0]), None)
+        return None if a is None else [a, a + len(seg)]
+
+    def _save_free(self, fs, status):
+        """The keypoints of a free translation session (no pictures) with every sign: the cut, the guesses with their confidence, what was written, and the final text.
+        game_attempts/free_translation/<time>_free_<status>.npz (a folder of its own: the readers of game_attempts/*.npz are for the words and the sentences).
+        Returns the file name, or None (nothing to save / the folder is not writable)."""
+        frames = fs.get("frames") or []
+        if self.attempts_dir is None or len(frames) < 2:
+            return None
+        try:
+            d = Path(self.attempts_dir) / "free_translation"
+            d.mkdir(parents=True, exist_ok=True)
+            f = d / f"{fs.get('started') or time.strftime('%Y%m%d_%H%M%S')}_free_{status}.npz"
+            raw = sl.stack_frames(frames, self.wh, 30.0)
+            spans = np.array([x["span"] for x in fs["signs"] if x.get("span")], np.int32).reshape(-1, 2)
+            whole = np.array([x["whole"] for x in fs["signs"] if x.get("whole")], np.int32).reshape(-1, 2)
+            with self.lock:
+                text = self.free_text.to_dict(self.names)
+            np.savez_compressed(f, **raw, signs=spans, signs_untrimmed=whole, sign_results=np.array(json.dumps(fs["signs"], ensure_ascii=False)),
+                                text_ids=np.array(json.dumps([w["id"] for w in text["words"]])), text=np.array(json.dumps(text, ensure_ascii=False)),
+                                min_conf=np.float32(self.free_text.min_conf), raise_level=np.float32(fs["level"] if fs.get("level") is not None else 0.7),
+                                status=np.array(status), truncated=np.array(bool(fs.get("truncated"))), mode=np.array("free"), camera=np.array(self._camera_text()),
+                                ready_at_start=np.array(json.dumps(fs.get("ready_at_start"))), profile=np.array(json.dumps(self._profile_tag(), ensure_ascii=False)),
+                                trim=np.array(json.dumps(self.cfg.sentences.get("trim") or {})))
+            self._write_log(f"{time.strftime('%Y-%m-%d %H:%M:%S')} | FREE-{status.upper():9s} | signs={len(fs['signs'])} written={len(text['words'])} | camera={self._camera_text()} | saved={f.name}")
+            return f.name
+        except Exception as ex:                                        # noqa: BLE001  (saving must never break the game, but the reason goes into the log)
+            self._write_log(f"{time.strftime('%Y-%m-%d %H:%M:%S')} | FREE-ERROR | could not save the free translation: {ex!r}")
+            return None
 
     # ------------------------------------------------------------------ camera loop
     def start(self):
@@ -1154,8 +1229,11 @@ class Engine:
         with self.lock:
             self.clients = max(0, self.clients - 1)
             self._last_client_t = time.monotonic()
+            gone = None
             if self.clients == 0:
-                self.free = None                                        # the page was closed: the free translation stops (its text stays)
+                gone, self.free = self.free, None                       # the page was closed: the free translation stops (its text stays)
+        if gone is not None and gone.get("frames"):
+            self._save_free(gone, "abandoned")
 
     def _wanted(self):
         return self.clients > 0 or time.monotonic() - self._last_client_t < 2.0
